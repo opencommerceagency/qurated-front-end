@@ -6,7 +6,122 @@ import {
   UserPreferences,
 } from '../types/catalog';
 
-const API_BASE_URL = (import.meta as ImportMeta & { env: { VITE_API_URL?: string } }).env.VITE_API_URL || '';
+const RAW_API_URL =
+  (import.meta as ImportMeta & { env: { VITE_API_URL?: string; VITE_API_KEY?: string; VITE_MERCHANT_ID?: string } })
+    .env.VITE_API_URL || 'http://localhost:3000/api';
+
+const API_BASE_URL = RAW_API_URL.replace(/\/+$/, '').endsWith('/api')
+  ? RAW_API_URL.replace(/\/+$/, '')
+  : `${RAW_API_URL.replace(/\/+$/, '')}/api`;
+
+const DEFAULT_API_KEY =
+  (import.meta as ImportMeta & { env: { VITE_API_KEY?: string } }).env.VITE_API_KEY || '';
+
+const DEFAULT_MERCHANT_ID =
+  (import.meta as ImportMeta & { env: { VITE_MERCHANT_ID?: string } }).env.VITE_MERCHANT_ID || '';
+
+export type SourceProtocol = 'HTTP' | 'HTTPS' | 'FTP' | 'FTPS' | 'SFTP';
+export type SourceLifecycleStatus = 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
+export type IngestionRunStatus = 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+export interface HttpSourceConnectionConfig {
+  url: string;
+  delimiter?: ',' | ';' | '\t' | 'auto' | string;
+  encoding?: string;
+  skip_rows?: number;
+  [key: string]: unknown;
+}
+
+export interface FtpSourceConnectionConfig {
+  host?: string;
+  port?: number;
+  user?: string;
+  password?: string;
+  remotePath?: string;
+  secure?: boolean;
+  url?: string;
+  delimiter?: ',' | ';' | '\t' | 'auto' | string;
+  encoding?: string;
+  skip_rows?: number;
+  [key: string]: unknown;
+}
+
+export type SourceConnectionConfig = HttpSourceConnectionConfig | FtpSourceConnectionConfig;
+
+export interface IngestionSource {
+  id: string;
+  merchant_id?: string;
+  name: string;
+  type: 'csv' | string;
+  protocol: SourceProtocol;
+  status?: SourceLifecycleStatus;
+  default_model_id?: string | null;
+  connection_config: SourceConnectionConfig;
+  dialect_config?: Record<string, unknown>;
+  schedule_cron?: string | null;
+  last_run_status?: IngestionRunStatus | null;
+  last_run_error?: string | null;
+  last_run_finished_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateIngestionSourceInput {
+  name: string;
+  type: 'csv' | string;
+  protocol: SourceProtocol;
+  default_model_id?: string;
+  connection_config: SourceConnectionConfig;
+  dialect_config?: Record<string, unknown>;
+  schedule_cron?: string;
+}
+
+export interface UpdateIngestionSourceInput {
+  name?: string;
+  status?: SourceLifecycleStatus;
+  default_model_id?: string | null;
+  schedule_cron?: string | null;
+  connection_config?: SourceConnectionConfig;
+  dialect_config?: Record<string, unknown>;
+}
+
+export interface IngestionRun {
+  id: string;
+  source_id: string;
+  status: IngestionRunStatus;
+  started_at: string;
+  finished_at?: string | null;
+  total_rows?: number | null;
+  valid_rows?: number | null;
+  failed_rows?: number | null;
+  error_message?: string | null;
+  duration_seconds?: number | null;
+}
+
+export interface FriendlyFetchError {
+  title: string;
+  hint: string;
+  raw?: string;
+}
+
+export class SourceApiError extends Error {
+  status: number;
+  fieldErrors: Record<string, string>;
+  formError?: string;
+
+  constructor(
+    message: string,
+    status: number,
+    fieldErrors: Record<string, string> = {},
+    formError?: string
+  ) {
+    super(message);
+    this.name = 'SourceApiError';
+    this.status = status;
+    this.fieldErrors = fieldErrors;
+    this.formError = formError;
+  }
+}
 
 export interface WorkspaceSnapshot {
   isConnected: boolean;
@@ -15,6 +130,328 @@ export interface WorkspaceSnapshot {
   runs: EnrichmentRun[];
   templateFields: TemplateFieldSpec[];
   preferences: UserPreferences;
+}
+
+export function buildSourceHeaders(
+  merchantId = DEFAULT_MERCHANT_ID,
+  apiKey = DEFAULT_API_KEY,
+  includeJsonContentType = true
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeJsonContentType) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (apiKey) {
+    headers['x-api-key'] = apiKey;
+  }
+  if (merchantId) {
+    headers['x-merchant-id'] = merchantId;
+  }
+  return headers;
+}
+
+export function extractSourceValidationErrors(data: unknown): Record<string, string> {
+  const payload = data as {
+    errors?: { fieldErrors?: Record<string, unknown> };
+    error?: unknown;
+  } | null;
+
+  if (payload?.errors?.fieldErrors && typeof payload.errors.fieldErrors === 'object') {
+    const out: Record<string, string> = {};
+    for (const [field, messages] of Object.entries(payload.errors.fieldErrors)) {
+      if (Array.isArray(messages) && messages.length > 0) {
+        out[field] = String(messages[0]);
+      }
+    }
+    if (Object.keys(out).length > 0) {
+      return out;
+    }
+  }
+
+  if (payload?.error) {
+    return { _form: String(payload.error) };
+  }
+
+  return { _form: 'Unable to save source. Please check your inputs.' };
+}
+
+const MASKED_SECRET_FIELDS = new Set([
+  'password',
+  'api_key',
+  'apikey',
+  'token',
+  'secret',
+  'client_secret',
+  'access_token',
+  'private_key',
+]);
+
+export function hasMaskedSecretValue(config?: Record<string, unknown> | null): boolean {
+  if (!config) return false;
+  return Object.entries(config).some(
+    ([key, val]) => MASKED_SECRET_FIELDS.has(key.toLowerCase()) && val === '********'
+  );
+}
+
+export function formatFetchError(rawMessage?: string | null): FriendlyFetchError | null {
+  if (!rawMessage) return null;
+  const msg = rawMessage.toLowerCase();
+
+  if (msg.includes('530') || msg.includes('login incorrect') || msg.includes('authentication')) {
+    return {
+      title: 'Wrong username or password',
+      hint: 'Check your FTP login credentials in source settings and try again.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('550') || msg.includes('no such file') || msg.includes('failed to open')) {
+    return {
+      title: 'File not found on FTP server',
+      hint: 'Verify the remote file path (paths are case-sensitive, e.g. /exports/catalog.csv).',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('enotfound') || msg.includes('eai_again')) {
+    return {
+      title: 'Server not found',
+      hint: 'Check the URL or FTP hostname for spelling mistakes.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('econnrefused') || msg.includes('econnreset')) {
+    return {
+      title: 'Connection refused',
+      hint: 'Verify the host and port, and ensure the supplier server accepts incoming connections.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('abort') || msg.includes('timeout') || msg.includes('etimedout')) {
+    return {
+      title: 'Connection timed out',
+      hint: 'The supplier server took longer than 15 seconds to respond. Retry in a few moments.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('http error: 401') || msg.includes('http error: 403')) {
+    return {
+      title: 'Access denied by supplier URL',
+      hint: 'Confirm the URL includes any required query token and is publicly reachable.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('http error: 404')) {
+    return {
+      title: 'File not found at URL (404)',
+      hint: 'Check that the supplier URL points directly to an existing file.',
+      raw: rawMessage,
+    };
+  }
+  if (/http error: 5\d\d/.test(msg)) {
+    return {
+      title: 'Supplier server unavailable',
+      hint: 'The supplier server returned an internal error. Wait a few minutes and retry.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('html page instead of a csv')) {
+    return {
+      title: 'Link points to a web page instead of a CSV',
+      hint: 'Use a direct raw CSV download link rather than a web portal or login page URL.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('blocked for security')) {
+    return {
+      title: 'Address blocked for security',
+      hint: 'Only public HTTP, HTTPS, or FTP addresses are allowed (localhost and private IPs are blocked).',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('unable to determine transport protocol')) {
+    return {
+      title: 'Incomplete connection configuration',
+      hint: 'Choose HTTP or FTP and supply a valid URL or FTP host.',
+      raw: rawMessage,
+    };
+  }
+  if (msg.includes('server restart')) {
+    return {
+      title: 'Sync was interrupted',
+      hint: 'The backend restarted mid-download. Click Retry Sync to download again.',
+      raw: rawMessage,
+    };
+  }
+
+  return {
+    title: 'Download failed',
+    hint: rawMessage,
+    raw: rawMessage,
+  };
+}
+
+async function parseErrorResponse(res: Response): Promise<SourceApiError> {
+  let parsed: unknown = null;
+  try {
+    parsed = await res.json();
+  } catch {
+    parsed = null;
+  }
+  const fieldErrors = extractSourceValidationErrors(parsed);
+  const formError =
+    fieldErrors._form ||
+    Object.values(fieldErrors)[0] ||
+    `Request failed (${res.status})`;
+
+  return new SourceApiError(formError, res.status, fieldErrors, formError);
+}
+
+export async function listIngestionSources(
+  merchantId = DEFAULT_MERCHANT_ID,
+  options?: { status?: SourceLifecycleStatus; apiKey?: string; signal?: AbortSignal }
+): Promise<IngestionSource[]> {
+  const params = new URLSearchParams();
+  if (options?.status) {
+    params.set('status', options.status);
+  }
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${API_BASE_URL}/sources${query}`, {
+    method: 'GET',
+    headers: buildSourceHeaders(merchantId, options?.apiKey ?? DEFAULT_API_KEY, false),
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  if (Array.isArray(data)) return data as IngestionSource[];
+  if (Array.isArray(data?.sources)) return data.sources as IngestionSource[];
+  return [];
+}
+
+export async function createIngestionSource(
+  input: CreateIngestionSourceInput,
+  merchantId = DEFAULT_MERCHANT_ID,
+  apiKey = DEFAULT_API_KEY
+): Promise<IngestionSource> {
+  const res = await fetch(`${API_BASE_URL}/sources`, {
+    method: 'POST',
+    headers: buildSourceHeaders(merchantId, apiKey, true),
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  return (data?.source ?? data) as IngestionSource;
+}
+
+export async function updateIngestionSource(
+  sourceId: string,
+  input: UpdateIngestionSourceInput,
+  merchantId = DEFAULT_MERCHANT_ID,
+  apiKey = DEFAULT_API_KEY
+): Promise<IngestionSource> {
+  if (
+    input.connection_config &&
+    hasMaskedSecretValue(input.connection_config as Record<string, unknown>)
+  ) {
+    throw new SourceApiError(
+      'Cannot save masked credential placeholder ("********"). Re-enter the secret or omit connection_config.',
+      400,
+      { connection_config: 'Re-enter sensitive credentials rather than sending "********".' },
+      'Re-enter sensitive credentials rather than sending "********".'
+    );
+  }
+
+  const res = await fetch(`${API_BASE_URL}/sources/${sourceId}`, {
+    method: 'PUT',
+    headers: buildSourceHeaders(merchantId, apiKey, true),
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  return (data?.source ?? data) as IngestionSource;
+}
+
+export async function getSourceRuns(
+  sourceId: string,
+  merchantId = DEFAULT_MERCHANT_ID,
+  apiKey = DEFAULT_API_KEY,
+  signal?: AbortSignal
+): Promise<IngestionRun[]> {
+  const res = await fetch(`${API_BASE_URL}/sources/${sourceId}/runs`, {
+    method: 'GET',
+    headers: buildSourceHeaders(merchantId, apiKey, false),
+    signal,
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  if (Array.isArray(data?.runs)) return data.runs as IngestionRun[];
+  if (Array.isArray(data)) return data as IngestionRun[];
+  return [];
+}
+
+export async function triggerAndPollSync(
+  sourceId: string,
+  merchantId = DEFAULT_MERCHANT_ID,
+  onUpdate?: (run: IngestionRun) => void,
+  signal?: AbortSignal,
+  apiKey = DEFAULT_API_KEY
+): Promise<IngestionRun | null> {
+  const headers = buildSourceHeaders(merchantId, apiKey, true);
+  const syncRes = await fetch(`${API_BASE_URL}/sources/${sourceId}/sync`, {
+    method: 'POST',
+    headers,
+    signal,
+  });
+
+  let runId: string | undefined;
+
+  if (syncRes.status === 202) {
+    const body = await syncRes.json();
+    runId = body.run_id;
+  } else if (syncRes.status === 409) {
+    const runs = await getSourceRuns(sourceId, merchantId, apiKey, signal);
+    runId = runs.find((r) => r.status === 'PROCESSING')?.id;
+    if (!runId) return null;
+  } else {
+    throw await parseErrorResponse(syncRes);
+  }
+
+  while (!signal?.aborted) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (signal?.aborted) break;
+
+    const runRes = await fetch(`${API_BASE_URL}/sources/runs/${runId}`, {
+      method: 'GET',
+      headers: buildSourceHeaders(merchantId, apiKey, false),
+      signal,
+    });
+    if (!runRes.ok) {
+      throw await parseErrorResponse(runRes);
+    }
+
+    const run = (await runRes.json()) as IngestionRun;
+    onUpdate?.(run);
+
+    if (run.status !== 'PROCESSING') {
+      return run;
+    }
+  }
+
+  return null;
 }
 
 export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
@@ -271,7 +708,7 @@ export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
 };
 
 export async function fetchWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
-  if (!API_BASE_URL) {
+  if (!RAW_API_URL) {
     return DUMMY_SNAPSHOT;
   }
 
@@ -279,6 +716,7 @@ export async function fetchWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(`${API_BASE_URL}/workspace/snapshot`, {
+      headers: buildSourceHeaders(DEFAULT_MERCHANT_ID, DEFAULT_API_KEY, false),
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -292,11 +730,13 @@ export async function fetchWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
 }
 
 export async function syncBackendAction(endpoint: string, payload: unknown): Promise<boolean> {
-  if (!API_BASE_URL) return false;
+  if (!RAW_API_URL) return false;
   try {
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const normalizedEndpoint = endpoint.startsWith('/api') ? endpoint : `/api${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+    const rootUrl = RAW_API_URL.replace(/\/+$/, '').replace(/\/api$/, '');
+    const res = await fetch(`${rootUrl}${normalizedEndpoint}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: buildSourceHeaders(DEFAULT_MERCHANT_ID, DEFAULT_API_KEY, true),
       body: JSON.stringify(payload),
     });
     return res.ok;

@@ -15,7 +15,7 @@ import {
 
 interface WorkspaceContextValue {
   activeScreen: ScreenId;
-  setActiveScreen: (screen: ScreenId) => void;
+  setActiveScreen: (screen: string) => void;
   isConnected: boolean;
   products: ProductRecord[];
   activeProductIndex: number;
