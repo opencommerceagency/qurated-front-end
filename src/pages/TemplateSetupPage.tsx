@@ -9,7 +9,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { PageHeader, Card, InfoBanner, StatusBadge } from '../components/ui';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 
 export const TemplateSetupPage: React.FC = () => {
   const {
@@ -30,7 +30,7 @@ export const TemplateSetupPage: React.FC = () => {
             <strong className="text-ink-900">Template setup</strong>
           </span>
         }
-        rightMeta="STEP 06 —— REVIEW HANDOFF"
+        rightSlot="STEP 06 —— REVIEW HANDOFF"
         kicker="CATALOG CONFIGURATION / MERCHANT HANDOFF"
         title="Set the shape of the review."
         subtitle="Choose a webshop product template. Qurated will use its required fields to organize a human evidence review."
@@ -128,13 +128,13 @@ export const TemplateSetupPage: React.FC = () => {
               </h2>
               <p className="text-xs text-ink-600 mt-0.5">
                 {isSampleSelected
-                  ? 'Showing the 9 required attributes that structure the editorial review.'
+                  ? `Showing the ${templateFields.length} required attributes that structure the editorial review.`
                   : 'Select the sample template to reveal its required field set.'}
               </p>
             </div>
             <div className="text-right font-mono text-xs text-ink-400">
               <div className="text-sm font-semibold text-ink-900">
-                {isSampleSelected ? `0${templateFields.length}` : '—'}
+                {isSampleSelected ? String(templateFields.length).padStart(2, '0') : '—'}
               </div>
               <div className="text-[10px]">FIELDS</div>
             </div>
@@ -159,7 +159,7 @@ export const TemplateSetupPage: React.FC = () => {
                 >
                   <div className="flex items-center gap-3">
                     <span className="font-mono text-[11px] text-ink-400">
-                      0{index + 1}
+                      {String(index + 1).padStart(2, '0')}
                     </span>
                     <span className="font-medium text-ink-900">{tf.label}</span>
                     <span className="font-mono text-[11px] text-ink-400">{tf.key}</span>

@@ -1,4 +1,5 @@
-import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
+import { WorkspaceProvider } from './context/WorkspaceContext';
+import { useWorkspace } from './context/useWorkspace';
 import { AppShell } from './components/AppShell';
 import { QueuePage } from './pages/QueuePage';
 import { ProductReviewPage } from './pages/ProductReviewPage';

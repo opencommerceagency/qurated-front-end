@@ -13,7 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { PageHeader, Card, StatusBadge } from '../components/ui';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 import {
   IngestionRun,
   IngestionSource,
@@ -61,6 +61,7 @@ export const RunHistoryPage: React.FC = () => {
     triggerSampleRun,
     setActiveScreen,
     isConnected,
+    merchantId,
   } = useWorkspace();
 
   const [ingestionSources, setIngestionSources] = useState<IngestionSource[]>([]);
@@ -69,70 +70,93 @@ export const RunHistoryPage: React.FC = () => {
   const [isLoadingIngestion, setIsLoadingIngestion] = useState<boolean>(true);
   const [ingestionError, setIngestionError] = useState<string | null>(null);
 
-  const loadLiveIngestionRuns = useCallback(async (signal?: AbortSignal) => {
+  const fetchAllIngestionData = useCallback(
+    async (signal?: AbortSignal) => {
+      const liveSources = await listIngestionSources(merchantId, { signal });
+      const runGroups = await Promise.all(
+        liveSources.map(async (src) => {
+          try {
+            const srcRuns = await getSourceRuns(src.id, merchantId, undefined, signal);
+            return srcRuns.map((r) => ({
+              ...r,
+              sourceName: src.name,
+              sourceProtocol: src.protocol,
+            }));
+          } catch {
+            return [] as EnrichedIngestionRun[];
+          }
+        })
+      );
+      const merged = runGroups
+        .flat()
+        .sort(
+          (a, b) =>
+            new Date(b.started_at).getTime() - new Date(a.started_at).getTime()
+        );
+      return { liveSources, merged };
+    },
+    [merchantId]
+  );
+
+  const loadLiveIngestionRuns = useCallback(async () => {
     setIsLoadingIngestion(true);
     setIngestionError(null);
     try {
-      const liveSources = await listIngestionSources(undefined, { signal });
+      const { liveSources, merged } = await fetchAllIngestionData();
       setIngestionSources(liveSources);
-
-      const runGroups = await Promise.all(
-          liveSources.map(async (src) => {
-            try {
-              const srcRuns = await getSourceRuns(src.id, undefined, undefined, signal);
-              return srcRuns.map((r) => ({
-                ...r,
-                sourceName: src.name,
-                sourceProtocol: src.protocol,
-              }));
-            } catch {
-              return [] as EnrichedIngestionRun[];
-            }
-          })
-      );
-
-      const merged = runGroups
-          .flat()
-          .sort(
-              (a, b) =>
-                  new Date(b.started_at).getTime() - new Date(a.started_at).getTime()
-          );
-
-      if (!signal?.aborted) {
-        setIngestionRuns(merged);
-      }
+      setIngestionRuns(merged);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       setIngestionError(
-          err instanceof Error
-              ? err.message
-              : 'Unable to load live ingestion runs from B1.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load live ingestion runs from backend API.'
       );
     } finally {
-      if (!signal?.aborted) {
-        setIsLoadingIngestion(false);
-      }
+      setIsLoadingIngestion(false);
     }
-  }, []);
+  }, [fetchAllIngestionData]);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadLiveIngestionRuns(controller.signal);
+    fetchAllIngestionData(controller.signal)
+      .then(({ liveSources, merged }) => {
+        if (!controller.signal.aborted) {
+          setIngestionSources(liveSources);
+          setIngestionRuns(merged);
+          setIngestionError(null);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
+          return;
+        }
+        setIngestionError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load live ingestion runs from backend API.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingIngestion(false);
+        }
+      });
     return () => controller.abort();
-  }, [loadLiveIngestionRuns]);
+  }, [fetchAllIngestionData]);
 
   const visibleIngestionRuns = useMemo(() => {
     if (selectedSourceId === 'ALL') return ingestionRuns;
     return ingestionRuns.filter((r) => r.source_id === selectedSourceId);
   }, [ingestionRuns, selectedSourceId]);
 
-  const activeSourcesCount =
-      ingestionSources.length > 0
-          ? ingestionSources.filter((s) => (s.status ?? 'ACTIVE') === 'ACTIVE').length
-          : sources.filter((s) => s.status === 'active').length;
+  const useLiveMetrics = !ingestionError && (isConnected || !isLoadingIngestion);
 
-  const totalRunsCount =
-      ingestionRuns.length > 0 ? ingestionRuns.length : runs.length;
+  const activeSourcesCount = useLiveMetrics
+    ? ingestionSources.filter((s) => (s.status ?? 'ACTIVE') !== 'ARCHIVED').length
+    : sources.filter((s) => s.status === 'active').length;
+
+  const totalRunsCount = useLiveMetrics ? ingestionRuns.length : runs.length;
 
   const awaitingReviewCount = products.filter((p) => p.status !== 'Verified').length;
 
@@ -152,7 +176,7 @@ export const RunHistoryPage: React.FC = () => {
                     type="button"
                     onClick={() => loadLiveIngestionRuns()}
                     disabled={isLoadingIngestion}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-line bg-white hover:bg-well text-ink-700 text-xs font-medium transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-line bg-card hover:bg-well text-ink-900 text-xs font-medium transition-colors disabled:opacity-50"
                 >
                   <RefreshCw
                       className={`w-3.5 h-3.5 ${isLoadingIngestion ? 'animate-spin' : ''}`}
@@ -165,7 +189,7 @@ export const RunHistoryPage: React.FC = () => {
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  {isConnected ? 'Start enrichment run' : 'View local preview'}
+                  Add preview run
                 </button>
               </div>
             }
@@ -183,9 +207,9 @@ export const RunHistoryPage: React.FC = () => {
             <div className="flex items-center gap-1.5 text-xs text-ink-600">
               <GitFork className="w-3.5 h-3.5 text-ink-400" />
               <span>
-              {ingestionRuns.length > 0
-                  ? `${ingestionRuns.length} live B1 ingestion runs`
-                  : 'Shared with all five views'}
+              {useLiveMetrics
+                  ? `${ingestionRuns.length} live ingestion runs`
+                  : 'Shared with all seven views'}
             </span>
             </div>
           </Card>
@@ -200,8 +224,8 @@ export const RunHistoryPage: React.FC = () => {
             <div className="flex items-center gap-1.5 text-xs text-ink-600">
               <FileText className="w-3.5 h-3.5 text-ink-400" />
               <span>
-              {ingestionSources.length > 0
-                  ? 'Configured in B1 ingestion API'
+              {useLiveMetrics
+                  ? 'Configured in ingestion API'
                   : 'From the source library'}
             </span>
             </div>
@@ -239,7 +263,7 @@ export const RunHistoryPage: React.FC = () => {
                       aria-label="Filter runs by source"
                       value={selectedSourceId}
                       onChange={(e) => setSelectedSourceId(e.target.value)}
-                      className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs text-ink-700 focus:outline-none"
+                      className="rounded-lg border border-line bg-card px-3 py-1.5 text-xs text-ink-900 focus:outline-none"
                   >
                     <option value="ALL">All sources ({ingestionSources.length})</option>
                     {ingestionSources.map((src) => (
@@ -252,7 +276,7 @@ export const RunHistoryPage: React.FC = () => {
 
               <button
                   type="button"
-                  onClick={() => setActiveScreen('sources')}
+                  onClick={() => setActiveScreen('library')}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-600 hover:text-ink-900"
               >
                 Manage sources
@@ -269,7 +293,7 @@ export const RunHistoryPage: React.FC = () => {
                 <button
                     type="button"
                     onClick={() => loadLiveIngestionRuns()}
-                    className="px-2.5 py-1 rounded border border-red-300 bg-white font-medium text-red-700 hover:bg-red-100"
+                    className="px-2.5 py-1 rounded border border-red-300 bg-card font-medium text-red-700 hover:bg-red-100"
                 >
                   Retry
                 </button>

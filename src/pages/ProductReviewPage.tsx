@@ -10,7 +10,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { PageHeader, Card, StatusBadge } from '../components/ui';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 
 export const ProductReviewPage: React.FC = () => {
   const {
@@ -28,6 +28,14 @@ export const ProductReviewPage: React.FC = () => {
   const [draftValue, setDraftValue] = useState('');
 
   const product = products[activeProductIndex] || products[0];
+  if (!product) {
+    return (
+      <Card className="p-8 text-center text-xs text-ink-600">
+        No product records available for review.
+      </Card>
+    );
+  }
+
   const verifiedCount = product.fields.filter((f) => f.approved).length;
   const matchedCount = product.fields.filter((f) => f.found).length;
   const missingFields = product.fields.filter((f) => !f.found);
@@ -75,7 +83,7 @@ export const ProductReviewPage: React.FC = () => {
             </div>
           </div>
         }
-        rightMeta={`RECORD 0${activeProductIndex + 1} / 0${products.length}`}
+        rightSlot={`RECORD ${String(activeProductIndex + 1).padStart(2, '0')} / ${String(products.length).padStart(2, '0')}`}
         kicker="ENRICHMENT / EDITORIAL REVIEW"
         title="Product enrichment review"
         subtitle="Verify each extracted value against the source excerpt before it enters the catalog."

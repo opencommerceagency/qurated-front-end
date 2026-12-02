@@ -1,11 +1,19 @@
 import React from 'react';
 import { ShieldCheck, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
 import { PageHeader, Card, StatusBadge, InfoBanner } from '../components/ui';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 
 export const EvidenceDossierPage: React.FC = () => {
   const { products, activeProductIndex, setActiveScreen, isConnected } = useWorkspace();
   const product = products[activeProductIndex] || products[0];
+
+  if (!product) {
+    return (
+      <Card className="p-8 text-center text-xs text-ink-600">
+        No product record selected for the evidence dossier.
+      </Card>
+    );
+  }
 
   return (
     <div>
@@ -13,7 +21,7 @@ export const EvidenceDossierPage: React.FC = () => {
         kicker="AUDIT / PROVENANCE LEDGER"
         title="Product evidence dossier"
         subtitle="Complete line-by-line citation trail linking approved catalog values to supplier PDF pages."
-        rightMeta={product.sku}
+        rightSlot={product.sku}
         action={
           <button
             type="button"

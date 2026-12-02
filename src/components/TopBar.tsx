@@ -1,6 +1,6 @@
 import React from 'react';
 import { Layers, Sparkles, Server } from 'lucide-react';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 
 export const TopBar: React.FC = () => {
   const { isConnected } = useWorkspace();

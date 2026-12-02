@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ScreenId,
   ProductRecord,
@@ -8,55 +8,47 @@ import {
   UserPreferences,
 } from '../types/catalog';
 import {
+  DEFAULT_MERCHANT_ID,
   DUMMY_SNAPSHOT,
-  fetchWorkspaceSnapshot,
-  syncBackendAction,
+  checkBackendHealth,
 } from '../services/api';
+import { WorkspaceContext } from './useWorkspace';
 
-interface WorkspaceContextValue {
-  activeScreen: ScreenId;
-  setActiveScreen: (screen: string) => void;
-  isConnected: boolean;
-  products: ProductRecord[];
-  activeProductIndex: number;
-  setActiveProductIndex: (idx: number) => void;
-  toggleApproveField: (productId: string, fieldId: string) => void;
-  updateFieldValue: (productId: string, fieldId: string, newValue: string) => void;
-  sources: SourceDocument[];
-  toggleArchiveSource: (sourceId: string) => void;
-  runs: EnrichmentRun[];
-  triggerSampleRun: () => void;
-  templateFields: TemplateFieldSpec[];
-  selectedTemplateId: string | null;
-  setSelectedTemplateId: (id: string | null) => void;
-  preferences: UserPreferences;
-  updatePreferences: (patch: Partial<UserPreferences>) => void;
+const PREFERENCES_STORAGE_KEY = 'qurated.preferences';
+
+function loadInitialPreferences(): UserPreferences {
+  try {
+    const raw = window.localStorage.getItem(PREFERENCES_STORAGE_KEY);
+    if (!raw) return DUMMY_SNAPSHOT.preferences;
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    return { ...DUMMY_SNAPSHOT.preferences, ...parsed };
+  } catch {
+    return DUMMY_SNAPSHOT.preferences;
+  }
 }
-
-const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeScreen, setActiveScreen] = useState<ScreenId>('review');
   const [isConnected, setIsConnected] = useState(false);
+  const [merchantId, setMerchantId] = useState<string>(DEFAULT_MERCHANT_ID);
   const [products, setProducts] = useState<ProductRecord[]>(DUMMY_SNAPSHOT.products);
   const [activeProductIndex, setActiveProductIndex] = useState(0);
   const [sources, setSources] = useState<SourceDocument[]>(DUMMY_SNAPSHOT.sources);
   const [runs, setRuns] = useState<EnrichmentRun[]>(DUMMY_SNAPSHOT.runs);
-  const [templateFields, setTemplateFields] = useState<TemplateFieldSpec[]>(
+  const [templateFields] = useState<TemplateFieldSpec[]>(
     DUMMY_SNAPSHOT.templateFields
   );
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
-  const [preferences, setPreferences] = useState<UserPreferences>(DUMMY_SNAPSHOT.preferences);
+  const [preferences, setPreferences] = useState<UserPreferences>(loadInitialPreferences);
 
   useEffect(() => {
-    fetchWorkspaceSnapshot().then((snapshot) => {
-      setIsConnected(snapshot.isConnected);
-      setProducts(snapshot.products);
-      setSources(snapshot.sources);
-      setRuns(snapshot.runs);
-      setTemplateFields(snapshot.templateFields);
-      setPreferences(snapshot.preferences);
+    const controller = new AbortController();
+    checkBackendHealth(controller.signal).then((healthy) => {
+      if (!controller.signal.aborted) {
+        setIsConnected(healthy);
+      }
     });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -85,7 +77,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
       })
     );
-    syncBackendAction(`/products/${productId}/fields/${fieldId}/approve`, {});
   };
 
   const updateFieldValue = (productId: string, fieldId: string, newValue: string) => {
@@ -102,7 +93,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         };
       })
     );
-    syncBackendAction(`/products/${productId}/fields/${fieldId}`, { value: newValue });
   };
 
   const toggleArchiveSource = (sourceId: string) => {
@@ -113,7 +103,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           : src
       )
     );
-    syncBackendAction(`/sources/${sourceId}/toggle-archive`, {});
   };
 
   const triggerSampleRun = () => {
@@ -122,19 +111,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const newRun: EnrichmentRun = {
       id: `run-${nextNum}`,
       runCode: `CATALOG-${nextNum}`,
-      timeLabel: isConnected ? 'Just now · Live sync' : 'Just now · Local preview',
+      timeLabel: 'Just now · Local preview',
       scope: `${activeCount} attached supplier catalogs`,
       sourcesCount: activeCount,
       resultSummary: `${activeCount} PDFs staged · ${products.length} catalog records ready`,
       status: 'Completed',
     };
     setRuns((prev) => [newRun, ...prev]);
-    syncBackendAction('/runs', newRun);
   };
 
   const updatePreferences = (patch: Partial<UserPreferences>) => {
-    setPreferences((prev) => ({ ...prev, ...patch }));
-    syncBackendAction('/preferences', patch);
+    setPreferences((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors (e.g., private browsing quota)
+      }
+      return next;
+    });
   };
 
   return (
@@ -143,6 +138,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         activeScreen,
         setActiveScreen,
         isConnected,
+        merchantId,
+        setMerchantId,
         products,
         activeProductIndex,
         setActiveProductIndex,
@@ -162,10 +159,4 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       {children}
     </WorkspaceContext.Provider>
   );
-};
-
-export const useWorkspace = () => {
-  const ctx = useContext(WorkspaceContext);
-  if (!ctx) throw new Error('useWorkspace must be used inside WorkspaceProvider');
-  return ctx;
 };

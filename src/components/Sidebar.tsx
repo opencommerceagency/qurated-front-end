@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { SidebarNavItem } from './SidebarNavItem';
 import { ScreenId } from '../types/catalog';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 
 export const Sidebar: React.FC = () => {
   const { activeScreen, setActiveScreen, products, preferences, isConnected } =
@@ -81,7 +81,7 @@ export const Sidebar: React.FC = () => {
               ? isConnected
                 ? 'Preferences sync automatically with your workspace API.'
                 : 'Personal preferences stay in this browser preview.'
-              : 'Product fields, source evidence and review decisions stay connected across six screens.'}
+              : 'Product fields, source evidence and review decisions stay connected across seven screens.'}
           </p>
         </div>
 

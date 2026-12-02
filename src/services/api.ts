@@ -6,23 +6,28 @@ import {
   UserPreferences,
 } from '../types/catalog';
 
-const RAW_API_URL =
-  (import.meta as ImportMeta & { env: { VITE_API_URL?: string; VITE_API_KEY?: string; VITE_MERCHANT_ID?: string } })
-    .env.VITE_API_URL || 'http://localhost:3000/api';
+const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
-const API_BASE_URL = RAW_API_URL.replace(/\/+$/, '').endsWith('/api')
-  ? RAW_API_URL.replace(/\/+$/, '')
-  : `${RAW_API_URL.replace(/\/+$/, '')}/api`;
+const ROOT_API_URL = RAW_API_URL.replace(/\/+$/, '').replace(/\/api$/, '');
+const API_BASE_URL = `${ROOT_API_URL}/api`;
 
-const DEFAULT_API_KEY =
-  (import.meta as ImportMeta & { env: { VITE_API_KEY?: string } }).env.VITE_API_KEY || '';
+export const DEFAULT_API_KEY = import.meta.env.VITE_API_KEY || '';
+export const DEFAULT_MERCHANT_ID = import.meta.env.VITE_MERCHANT_ID || '';
 
-const DEFAULT_MERCHANT_ID =
-  (import.meta as ImportMeta & { env: { VITE_MERCHANT_ID?: string } }).env.VITE_MERCHANT_ID || '';
+// Cloud Run scales to zero when idle and can take ~2-3s to wake up on the first request.
+export const REQUEST_TIMEOUT_MS = 15_000;
 
-export type SourceProtocol = 'HTTP' | 'HTTPS' | 'FTP' | 'FTPS' | 'SFTP';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type SourceProtocol = 'HTTP' | 'HTTPS' | 'FTP' | 'SFTP';
 export type SourceLifecycleStatus = 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
 export type IngestionRunStatus = 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+export interface HealthCheckResponse {
+  status: string;
+  message: string;
+  timestamp: string;
+}
 
 export interface HttpSourceConnectionConfig {
   url: string;
@@ -52,13 +57,18 @@ export interface IngestionSource {
   id: string;
   merchant_id?: string;
   name: string;
-  type: 'csv' | string;
+  type: 'csv' | 'xml' | 'api' | string;
   protocol: SourceProtocol;
   status?: SourceLifecycleStatus;
   default_model_id?: string | null;
   connection_config: SourceConnectionConfig;
   dialect_config?: Record<string, unknown>;
   schedule_cron?: string | null;
+  created_by?: string | null;
+  updated_by?: string | null;
+  archived_by?: string | null;
+  archived_at?: string | null;
+  last_run_at?: string | null;
   last_run_status?: IngestionRunStatus | null;
   last_run_error?: string | null;
   last_run_finished_at?: string | null;
@@ -68,7 +78,7 @@ export interface IngestionSource {
 
 export interface CreateIngestionSourceInput {
   name: string;
-  type: 'csv' | string;
+  type: 'csv' | 'xml' | 'api' | string;
   protocol: SourceProtocol;
   default_model_id?: string;
   connection_config: SourceConnectionConfig;
@@ -88,6 +98,7 @@ export interface UpdateIngestionSourceInput {
 export interface IngestionRun {
   id: string;
   source_id: string;
+  merchant_id?: string;
   status: IngestionRunStatus;
   started_at: string;
   finished_at?: string | null;
@@ -106,6 +117,7 @@ export interface FriendlyFetchError {
 
 export class SourceApiError extends Error {
   status: number;
+  code?: string;
   fieldErrors: Record<string, string>;
   formError?: string;
 
@@ -113,11 +125,13 @@ export class SourceApiError extends Error {
     message: string,
     status: number,
     fieldErrors: Record<string, string> = {},
-    formError?: string
+    formError?: string,
+    code?: string
   ) {
     super(message);
     this.name = 'SourceApiError';
     this.status = status;
+    this.code = code;
     this.fieldErrors = fieldErrors;
     this.formError = formError;
   }
@@ -150,24 +164,112 @@ export function buildSourceHeaders(
   return headers;
 }
 
-export function extractSourceValidationErrors(data: unknown): Record<string, string> {
-  const payload = data as {
-    errors?: { fieldErrors?: Record<string, unknown> };
-    error?: unknown;
-  } | null;
+function assertSourceRequestConfig(merchantId: string, apiKey: string): void {
+  if (!apiKey.trim()) {
+    throw new SourceApiError(
+      'Missing API key (VITE_API_KEY). Configure VITE_API_KEY in .env.',
+      401,
+      {},
+      'Missing API key (VITE_API_KEY).',
+      'MISSING_API_KEY'
+    );
+  }
+  if (!merchantId.trim() || !UUID_REGEX.test(merchantId.trim())) {
+    throw new SourceApiError(
+      'Invalid or missing tenant UUID (x-merchant-id / VITE_MERCHANT_ID).',
+      400,
+      {},
+      'Invalid or missing tenant UUID.',
+      'INVALID_MERCHANT_ID'
+    );
+  }
+}
 
-  if (payload?.errors?.fieldErrors && typeof payload.errors.fieldErrors === 'object') {
-    const out: Record<string, string> = {};
-    for (const [field, messages] of Object.entries(payload.errors.fieldErrors)) {
-      if (Array.isArray(messages) && messages.length > 0) {
-        out[field] = String(messages[0]);
-      }
-    }
-    if (Object.keys(out).length > 0) {
-      return out;
-    }
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const externalSignal = init.signal;
+  if (externalSignal?.aborted) {
+    controller.abort(externalSignal.reason);
   }
 
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      const msg = `Request timed out after ${Math.round(timeoutMs / 1000)} seconds. The backend may be waking up from idle—please retry.`;
+      throw new SourceApiError(msg, 408, {}, msg, 'REQUEST_TIMEOUT');
+    }
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw err;
+    }
+    const msg =
+      'Unable to reach the Qurated backend API. Check your network connection or VITE_API_URL.';
+    throw new SourceApiError(msg, 0, {}, msg, 'NETWORK_ERROR');
+  } finally {
+    globalThis.clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+function collectFieldErrors(
+  fieldErrorsObj: Record<string, unknown> | undefined
+): Record<string, string> {
+  if (!fieldErrorsObj || typeof fieldErrorsObj !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [field, messages] of Object.entries(fieldErrorsObj)) {
+    if (Array.isArray(messages) && messages.length > 0) {
+      out[field] = String(messages[0]);
+    }
+  }
+  return out;
+}
+
+export function extractSourceValidationErrors(data: unknown): Record<string, string> {
+  const payload = data as {
+    errors?: { fieldErrors?: Record<string, unknown>; formErrors?: unknown[] };
+    details?: { fieldErrors?: Record<string, unknown>; formErrors?: unknown[] };
+    error?: unknown;
+    message?: unknown;
+  } | null;
+
+  // Envelope 4: Zod flattened validation on POST/PUT /api/sources ({ errors: { formErrors, fieldErrors } })
+  const sourceFieldErrors = collectFieldErrors(payload?.errors?.fieldErrors);
+  if (Object.keys(sourceFieldErrors).length > 0) {
+    return sourceFieldErrors;
+  }
+  if (Array.isArray(payload?.errors?.formErrors) && payload.errors.formErrors.length > 0) {
+    return { _form: String(payload.errors.formErrors[0]) };
+  }
+
+  // Envelope 2: Structured validation ({ error, message, details: { formErrors, fieldErrors } })
+  const detailFieldErrors = collectFieldErrors(payload?.details?.fieldErrors);
+  if (Object.keys(detailFieldErrors).length > 0) {
+    return detailFieldErrors;
+  }
+  if (Array.isArray(payload?.details?.formErrors) && payload.details.formErrors.length > 0) {
+    return { _form: String(payload.details.formErrors[0]) };
+  }
+
+  // Envelope 1 & 3: { error, message? }
+  if (payload?.message) {
+    return { _form: String(payload.message) };
+  }
   if (payload?.error) {
     return { _form: String(payload.error) };
   }
@@ -296,27 +398,51 @@ async function parseErrorResponse(res: Response): Promise<SourceApiError> {
   } catch {
     parsed = null;
   }
+  const payload = parsed as { error?: unknown; message?: unknown } | null;
+  const code = typeof payload?.error === 'string' ? payload.error : undefined;
   const fieldErrors = extractSourceValidationErrors(parsed);
-  const formError =
-    fieldErrors._form ||
-    Object.values(fieldErrors)[0] ||
-    `Request failed (${res.status})`;
 
-  return new SourceApiError(formError, res.status, fieldErrors, formError);
+  let formError =
+    fieldErrors._form || Object.values(fieldErrors)[0] || `Request failed (${res.status})`;
+
+  if (res.status === 401 && !payload?.message) {
+    formError =
+      typeof payload?.error === 'string'
+        ? payload.error
+        : 'Unauthorized: Check your VITE_API_KEY configuration.';
+  } else if (res.status === 500 && !payload?.error && !payload?.message) {
+    formError = 'Backend server error (500). Please try again shortly.';
+  }
+
+  return new SourceApiError(formError, res.status, fieldErrors, formError, code);
+}
+
+export async function checkBackendHealth(signal?: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(`${ROOT_API_URL}/health`, { method: 'GET', signal });
+    if (!res.ok) return false;
+    const data = (await res.json()) as Partial<HealthCheckResponse>;
+    return data.status === 'ok';
+  } catch {
+    return false;
+  }
 }
 
 export async function listIngestionSources(
   merchantId = DEFAULT_MERCHANT_ID,
   options?: { status?: SourceLifecycleStatus; apiKey?: string; signal?: AbortSignal }
 ): Promise<IngestionSource[]> {
+  const effectiveKey = options?.apiKey ?? DEFAULT_API_KEY;
+  assertSourceRequestConfig(merchantId, effectiveKey);
+
   const params = new URLSearchParams();
   if (options?.status) {
     params.set('status', options.status);
   }
   const query = params.toString() ? `?${params.toString()}` : '';
-  const res = await fetch(`${API_BASE_URL}/sources${query}`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/sources${query}`, {
     method: 'GET',
-    headers: buildSourceHeaders(merchantId, options?.apiKey ?? DEFAULT_API_KEY, false),
+    headers: buildSourceHeaders(merchantId, effectiveKey, false),
     signal: options?.signal,
   });
 
@@ -335,7 +461,9 @@ export async function createIngestionSource(
   merchantId = DEFAULT_MERCHANT_ID,
   apiKey = DEFAULT_API_KEY
 ): Promise<IngestionSource> {
-  const res = await fetch(`${API_BASE_URL}/sources`, {
+  assertSourceRequestConfig(merchantId, apiKey);
+
+  const res = await fetchWithTimeout(`${API_BASE_URL}/sources`, {
     method: 'POST',
     headers: buildSourceHeaders(merchantId, apiKey, true),
     body: JSON.stringify(input),
@@ -355,6 +483,8 @@ export async function updateIngestionSource(
   merchantId = DEFAULT_MERCHANT_ID,
   apiKey = DEFAULT_API_KEY
 ): Promise<IngestionSource> {
+  assertSourceRequestConfig(merchantId, apiKey);
+
   if (
     input.connection_config &&
     hasMaskedSecretValue(input.connection_config as Record<string, unknown>)
@@ -367,7 +497,7 @@ export async function updateIngestionSource(
     );
   }
 
-  const res = await fetch(`${API_BASE_URL}/sources/${sourceId}`, {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}`, {
     method: 'PUT',
     headers: buildSourceHeaders(merchantId, apiKey, true),
     body: JSON.stringify(input),
@@ -387,7 +517,9 @@ export async function getSourceRuns(
   apiKey = DEFAULT_API_KEY,
   signal?: AbortSignal
 ): Promise<IngestionRun[]> {
-  const res = await fetch(`${API_BASE_URL}/sources/${sourceId}/runs`, {
+  assertSourceRequestConfig(merchantId, apiKey);
+
+  const res = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}/runs`, {
     method: 'GET',
     headers: buildSourceHeaders(merchantId, apiKey, false),
     signal,
@@ -410,8 +542,10 @@ export async function triggerAndPollSync(
   signal?: AbortSignal,
   apiKey = DEFAULT_API_KEY
 ): Promise<IngestionRun | null> {
+  assertSourceRequestConfig(merchantId, apiKey);
+
   const headers = buildSourceHeaders(merchantId, apiKey, true);
-  const syncRes = await fetch(`${API_BASE_URL}/sources/${sourceId}/sync`, {
+  const syncRes = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}/sync`, {
     method: 'POST',
     headers,
     signal,
@@ -434,7 +568,7 @@ export async function triggerAndPollSync(
     await new Promise((resolve) => setTimeout(resolve, 2000));
     if (signal?.aborted) break;
 
-    const runRes = await fetch(`${API_BASE_URL}/sources/runs/${runId}`, {
+    const runRes = await fetchWithTimeout(`${API_BASE_URL}/sources/runs/${runId}`, {
       method: 'GET',
       headers: buildSourceHeaders(merchantId, apiKey, false),
       signal,
@@ -708,33 +842,16 @@ export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
 };
 
 export async function fetchWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
-  if (!RAW_API_URL) {
-    return DUMMY_SNAPSHOT;
-  }
-
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(`${API_BASE_URL}/workspace/snapshot`, {
-      headers: buildSourceHeaders(DEFAULT_MERCHANT_ID, DEFAULT_API_KEY, false),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    return { ...DUMMY_SNAPSHOT, ...data, isConnected: true };
-  } catch {
-    return DUMMY_SNAPSHOT;
-  }
+  return DUMMY_SNAPSHOT;
 }
 
 export async function syncBackendAction(endpoint: string, payload: unknown): Promise<boolean> {
   if (!RAW_API_URL) return false;
   try {
-    const normalizedEndpoint = endpoint.startsWith('/api') ? endpoint : `/api${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-    const rootUrl = RAW_API_URL.replace(/\/+$/, '').replace(/\/api$/, '');
-    const res = await fetch(`${rootUrl}${normalizedEndpoint}`, {
+    const normalizedEndpoint = endpoint.startsWith('/api')
+      ? endpoint
+      : `/api${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+    const res = await fetchWithTimeout(`${ROOT_API_URL}${normalizedEndpoint}`, {
       method: 'POST',
       headers: buildSourceHeaders(DEFAULT_MERCHANT_ID, DEFAULT_API_KEY, true),
       body: JSON.stringify(payload),

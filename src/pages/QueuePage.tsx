@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowRight, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { PageHeader, Card, StatusBadge, InfoBanner } from '../components/ui';
-import { useWorkspace } from '../context/WorkspaceContext';
+import { useWorkspace } from '../context/useWorkspace';
 
 export const QueuePage: React.FC = () => {
   const { products, setActiveProductIndex, setActiveScreen, isConnected, preferences } =
@@ -18,14 +18,14 @@ export const QueuePage: React.FC = () => {
         kicker="ENRICHMENT / WORK QUEUE"
         title="Catalog enrichment queue"
         subtitle="Select a staged product record to verify extracted attributes against supplier PDFs."
-        rightMeta={`${products.length} STAGED RECORDS`}
+        rightSlot={`${products.length} STAGED RECORDS`}
       />
 
       {!isConnected && (
         <InfoBanner
           icon={<AlertTriangle className="w-4 h-4 text-amber-800" />}
           title="Local preview queue active"
-          description="No backend API is connected (VITE_API_URL not set). Showing 5 sample supplier records."
+          description="Backend API is not connected. Showing sample supplier records."
           rightMeta="Fallback mode"
           accentBorder
         />

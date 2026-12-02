@@ -1,5 +1,5 @@
 import React from 'react';
-import { TopBar } from './Topbar';
+import { TopBar } from './TopBar';
 import { Sidebar } from './Sidebar';
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
