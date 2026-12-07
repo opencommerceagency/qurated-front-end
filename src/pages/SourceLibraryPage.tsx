@@ -137,6 +137,26 @@ function getTargetAndResolvedFile(source: IngestionSource): {
   return { target };
 }
 
+function formatCompactTarget(target: string): string {
+  if (!target || target === 'No target configured') return target;
+  if (target.includes('://')) {
+    try {
+      const parsed = new URL(target);
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts.length === 0) return parsed.hostname;
+      if (parts.length === 1) return `${parsed.hostname}/${parts[0]}`;
+      return `${parsed.hostname}/…/${parts[parts.length - 1]}`;
+    } catch {
+      return target;
+    }
+  }
+  const parts = target.split('/').filter(Boolean);
+  if (parts.length > 2) {
+    return `…/${parts.slice(-2).join('/')}`;
+  }
+  return target;
+}
+
 function getSourceStatusInfo(
   source: IngestionSource,
   activeRun?: IngestionRun | null,
@@ -662,19 +682,20 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full lg:table-fixed text-left border-collapse">
+            <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-line font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
-                  <th className="py-3 px-5 font-medium lg:w-[35%] xl:w-[38%]">Source & Target</th>
-                  <th className="py-3 px-4 font-medium lg:w-[11%]">Schedule</th>
-                  <th className="py-3 px-4 font-medium lg:w-[12%]">Last Fetch</th>
-                  <th className="py-3 px-4 font-medium lg:w-[15%]">Status</th>
-                  <th className="py-3 px-5 font-medium text-right lg:w-[27%] xl:w-[24%]">Actions</th>
+                  <th className="py-3 px-4 font-medium lg:w-full">Source & Target</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Schedule</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Last Fetch</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Status</th>
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-xs">
                 {filtered.map((item) => {
                   const { target, resolvedFile } = getTargetAndResolvedFile(item);
+                  const compactTarget = formatCompactTarget(target);
                   const status = getSourceStatusInfo(item, activeRuns[item.id], nowTick);
                   const isPaused = item.status === 'PAUSED';
                   const isBusy =
@@ -682,14 +703,19 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
                   return (
                     <tr key={item.id} className="hover:bg-well/40 transition-colors">
-                      <td className="py-3.5 px-5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-ink-900">{item.name}</span>
-                          <span className="px-2 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-700">
+                      <td className="py-3.5 px-4 lg:w-full lg:max-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            title={item.name}
+                            className="font-medium text-ink-900 truncate"
+                          >
+                            {item.name}
+                          </span>
+                          <span className="shrink-0 px-1.5 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-700">
                             {item.protocol} · {item.type.toUpperCase()}
                           </span>
                           {isPaused && (
-                            <span className="px-2 py-0.5 rounded-full bg-well border border-line text-[10px] font-medium text-ink-600">
+                            <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-well border border-line text-[10px] font-medium text-ink-600">
                               Paused
                             </span>
                           )}
@@ -702,21 +728,21 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           }
                           className="font-mono text-[11px] text-ink-600 truncate mt-1"
                         >
-                          {target}
+                          {compactTarget}
                         </div>
                         {resolvedFile && (
-                          <div className="text-[11px] text-ink-400 mt-0.5">
+                          <div className="text-[11px] text-ink-400 truncate mt-0.5">
                             Last resolved:{' '}
                             <span className="font-mono text-ink-700">{resolvedFile}</span>
                           </div>
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-ink-600 whitespace-nowrap">
+                      <td className="py-3.5 px-3 font-mono text-[11px] text-ink-600 whitespace-nowrap">
                         {formatScheduleFrequency(item.schedule_cron)}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-ink-600 whitespace-nowrap">
+                      <td className="py-3.5 px-3 font-mono text-[11px] text-ink-600 whitespace-nowrap">
                         <span
                           title={formatExactFetchTime(item.last_run_finished_at)}
                           className="inline-flex items-center gap-1.5 cursor-help"
@@ -726,7 +752,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-3 min-w-[140px] max-w-[200px]">
                         <div className="flex flex-col items-start gap-1">
                           {status.kind === 'NEVER_RUN' && (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium">
@@ -779,8 +805,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-5 text-right">
-                        <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex flex-nowrap items-center gap-1.5">
                           {tab === 'active' && (
                             <button
                               type="button"
