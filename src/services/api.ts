@@ -516,7 +516,7 @@ export async function triggerAndPollSync(
     throw await parseErrorResponse(syncRes);
   }
 
-  let attempts = 2;
+  let attempts = 0;
 
   while (!signal?.aborted) {
     if (attempts >= MAX_SYNC_POLL_ATTEMPTS) {
