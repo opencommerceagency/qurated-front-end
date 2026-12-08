@@ -260,8 +260,8 @@ function validateApiUrl(rawUrl: string): string | undefined {
   if (/^file:\/\//i.test(trimmed) || /^[a-z]:\\/i.test(trimmed) || trimmed.startsWith('/')) {
     return 'Local file paths and file:// schemes are prohibited.';
   }
-  if (!/^https?:\/\//i.test(trimmed)) {
-    return 'URL must start with https:// or http://.';
+  if (!/^https:\/\//i.test(trimmed)) {
+    return 'URL must start with https:// (unencrypted http:// connections are not supported).';
   }
   try {
     const parsed = new URL(trimmed);
@@ -527,13 +527,11 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
           user: values.ftpUser.trim(),
           password: values.ftpPassword,
           remotePath: values.remotePath.trim(),
-          secure: false,
+          secure: true,
         },
       };
     }
 
-    const parsed = new URL(values.url.trim());
-    const protocol = parsed.protocol === 'http:' ? 'HTTP' : 'HTTPS';
     const connectionConfig: HttpSourceConnectionConfig = {
       url: values.url.trim(),
       http_method: values.httpMethod,
@@ -553,7 +551,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
     return {
       name: values.name.trim(),
       type: 'csv',
-      protocol,
+      protocol: 'HTTPS',
       connection_config: connectionConfig,
     };
   };
