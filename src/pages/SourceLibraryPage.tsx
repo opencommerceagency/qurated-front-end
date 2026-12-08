@@ -365,7 +365,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <div className="text-ink-600 text-[11px]">
               {tab === 'archived'
                 ? 'Archived sources are excluded from scheduled and manual syncs until restored.'
-                : 'CSV files only (.csv) — fetched from FTP/SFTP or HTTPS endpoints via the Qurated B1 API.'}
+                : 'CSV files only (.csv) — fetched from SFTP or HTTPS endpoints via the Qurated B1 API.'}
             </div>
           </div>
         </div>
@@ -469,7 +469,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             </h3>
             <p className="mt-1 text-xs text-ink-600 max-w-md mx-auto">
               {tab === 'active'
-                ? 'Connect an FTP/SFTP server or HTTPS endpoint serving a .csv file (CSV files only).'
+                ? 'Connect an SFTP server or HTTPS endpoint serving a .csv file (CSV files only).'
                 : 'Sources moved to the archive appear here and can be restored anytime.'}
             </p>
             {tab === 'active' && !query && (

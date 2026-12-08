@@ -23,7 +23,7 @@ import {
 } from '../services/api';
 
 type SourceKind = 'ftp' | 'api';
-type FtpProtocolChoice = 'FTP' | 'SFTP';
+type FtpProtocolChoice = 'SFTP';
 
 interface SourceFormModalProps {
   isOpen: boolean;
@@ -56,9 +56,9 @@ type FieldKey = keyof FormValues;
 const DEFAULT_VALUES: FormValues = {
   name: '',
   sourceKind: 'ftp',
-  ftpProtocol: 'FTP',
+  ftpProtocol: 'SFTP',
   host: '',
-  port: '21',
+  port: '22',
   ftpUser: '',
   ftpPassword: '',
   remotePath: '',
@@ -107,8 +107,8 @@ function buildInitialValues(source?: IngestionSource | null): FormValues {
     source.protocol === 'SFTP' ||
     (typeof cfg.host === 'string' && cfg.host.length > 0 && !cfg.url);
 
-  const ftpProtocol: FtpProtocolChoice = source.protocol === 'SFTP' ? 'SFTP' : 'FTP';
-  const defaultPort = ftpProtocol === 'SFTP' ? '22' : '21';
+  const ftpProtocol: FtpProtocolChoice = 'SFTP';
+  const defaultPort = '22';
 
   return {
     name: source.name || '',
@@ -225,7 +225,7 @@ function validateRemotePath(rawPath: string): string | undefined {
   const path = rawPath.trim();
   if (!path) return 'File path or pattern is required.';
   if (path.includes('\0')) return 'File path contains invalid null characters.';
-  if (path.includes('\\')) return 'Use forward slashes (/) for remote FTP/SFTP paths.';
+  if (path.includes('\\')) return 'Use forward slashes (/) for remote SFTP paths.';
   if (/(^|\/)\.\.(\/|$)/.test(path) || path.includes('..')) {
     return 'Directory traversal (..) is not allowed in file paths.';
   }
@@ -488,11 +488,10 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
   };
 
   const handleFtpProtocolChange = (protocol: FtpProtocolChoice) => {
-    const defaultPort = protocol === 'SFTP' ? '22' : '21';
     setValues((prev) => ({
       ...prev,
       ftpProtocol: protocol,
-      port: portCustomized ? prev.port : defaultPort,
+      port: portCustomized ? prev.port : '22',
     }));
     if (!portCustomized) {
       setErrors((prev) => ({ ...prev, port: undefined }));
@@ -625,7 +624,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
   const ftpSecretPlaceholder =
     isEditMode && hasStoredSecretForSource(initialSource, 'ftp', 'none')
       ? 'Saved — leave blank if only renaming, or re-enter when changing file'
-      : 'Enter FTP password';
+      : 'Enter SFTP password';
 
   const apiKeyPlaceholder =
     isEditMode && hasStoredSecretForSource(initialSource, 'api', 'api_key')
@@ -689,7 +688,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
             <FileSpreadsheet className="w-3.5 h-3.5 text-sage-700 shrink-0 mt-0.5" />
             <span>
               <strong className="text-ink-900">CSV files only:</strong> Point this source to a{' '}
-              <code className="font-mono">.csv</code> file via FTP/SFTP or an HTTP/HTTPS URL.{' '}
+              <code className="font-mono">.csv</code> file via SFTP or an HTTPS URL.{' '}
               {isEditMode
                 ? 'To switch to a newer CSV version, update the file path or endpoint URL below.'
                 : 'PDF, Excel (.xlsx), and direct local file drops are not supported here.'}
@@ -754,7 +753,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                 }`}
               >
                 <Server className="w-3.5 h-3.5" />
-                FTP / SFTP
+                SFTP
               </button>
               <button
                 type="button"
@@ -767,14 +766,14 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                 }`}
               >
                 <Globe className="w-3.5 h-3.5" />
-                API Endpoint
+                HTTPS API
               </button>
             </div>
           </div>
 
           {values.sourceKind === 'ftp' ? (
             <div className="space-y-4">
-              {/* Protocol (FTP / SFTP) + Port */}
+              {/* Protocol (SFTP) + Port */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label
@@ -792,7 +791,6 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                     }
                     className="w-full px-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600"
                   >
-                    <option value="FTP">FTP</option>
                     <option value="SFTP">SFTP</option>
                   </select>
                 </div>
@@ -809,7 +807,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                       id="ftp-host"
                       type="text"
                       value={values.host}
-                      placeholder="ftp.supplier.example.com"
+                      placeholder="sftp.supplier.example.com"
                       disabled={isSubmitting}
                       onChange={(e) => updateField('host', e.target.value)}
                       onBlur={() => handleBlur('host')}
