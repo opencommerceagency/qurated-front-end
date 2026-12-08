@@ -30,8 +30,18 @@ export interface HealthCheckResponse {
   timestamp: string;
 }
 
+export type ApiHttpMethod = 'GET' | 'POST';
+export type ApiAuthType = 'none' | 'api_key' | 'bearer' | 'basic';
+
 export interface HttpSourceConnectionConfig {
   url: string;
+  http_method?: ApiHttpMethod;
+  auth_type?: ApiAuthType;
+  api_key_header?: string;
+  api_key?: string;
+  token?: string;
+  user?: string;
+  password?: string;
   delimiter?: ',' | ';' | '\t' | 'auto' | string;
   encoding?: string;
   skip_rows?: number;
@@ -89,6 +99,8 @@ export interface CreateIngestionSourceInput {
 
 export interface UpdateIngestionSourceInput {
   name?: string;
+  type?: 'csv' | 'xml' | 'api' | string;
+  protocol?: SourceProtocol;
   status?: SourceLifecycleStatus;
   default_model_id?: string | null;
   schedule_cron?: string | null;

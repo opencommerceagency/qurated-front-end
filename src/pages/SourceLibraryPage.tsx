@@ -14,8 +14,10 @@ import {
   AlertTriangle,
   XCircle,
   Loader2,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
+import { SourceFormModal } from '../components/SourceFormModal';
 import { useWorkspace } from '../context/useWorkspace';
 import { useIngestionSources } from '../hooks/useIngestionSources';
 import {
@@ -131,6 +133,26 @@ function getTargetAndResolvedFile(source: IngestionSource): {
   return { target };
 }
 
+function formatCompactTarget(target: string): string {
+  if (!target || target === 'No target configured') return target;
+  if (target.includes('://')) {
+    try {
+      const parsed = new URL(target);
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (parts.length === 0) return parsed.hostname;
+      if (parts.length === 1) return `${parsed.hostname}/${parts[0]}`;
+      return `${parsed.hostname}/…/${parts[parts.length - 1]}`;
+    } catch {
+      return target;
+    }
+  }
+  const parts = target.split('/').filter(Boolean);
+  if (parts.length > 2) {
+    return `…/${parts.slice(-2).join('/')}`;
+  }
+  return target;
+}
+
 function getSourceStatusInfo(
   source: IngestionSource,
   activeRun?: IngestionRun | null,
@@ -211,6 +233,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
   const [query, setQuery] = useState('');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
 
   const {
     tab,
@@ -229,7 +253,6 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
     handleToggleArchive,
   } = useIngestionSources();
 
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return currentList;
@@ -245,6 +268,24 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
   const selectedSource = currentList.find((s) => s.id === selectedSourceId);
 
+  const handleOpenAddSource = () => {
+    if (onAddSourceClick) {
+      onAddSourceClick();
+      return;
+    }
+    setEditingSource(null);
+    setIsAddModalOpen(true);
+  };
+
+  const handleOpenEditSource = (source: IngestionSource) => {
+    if (onEditSourceClick) {
+      onEditSourceClick(source);
+      return;
+    }
+    setIsAddModalOpen(false);
+    setEditingSource(source);
+  };
+
   return (
     <div>
       <PageHeader
@@ -252,8 +293,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
         title={tab === 'archived' ? 'Source archive' : 'Ingestion sources'}
         subtitle={
           tab === 'archived'
-            ? 'Archived supplier sources remain visible for audit and can be restored to active ingestion.'
-            : 'Configured supplier feeds with latest fetch status, resolved files, schedules, and timestamps.'
+            ? 'Archived CSV supplier sources remain visible for audit and can be restored to active ingestion.'
+            : 'Configured CSV supplier feeds (.csv only) with latest fetch status, resolved files, schedules, and timestamps.'
         }
         action={
           <div className="flex items-center gap-2">
@@ -276,16 +317,14 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
               <ArrowRight className="w-3.5 h-3.5 text-ink-600" />
               {tab === 'archived' ? 'Active sources' : 'View archive'}
             </button>
-            {onAddSourceClick && (
-              <button
-                type="button"
-                onClick={onAddSourceClick}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add source
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleOpenAddSource}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add source
+            </button>
           </div>
         }
       />
@@ -326,12 +365,16 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <div className="text-ink-600 text-[11px]">
               {tab === 'archived'
                 ? 'Archived sources are excluded from scheduled and manual syncs until restored.'
-                : 'Live ingestion sources fetched directly from the Qurated B1 API.'}
+                : 'CSV files only (.csv) — fetched from FTP/SFTP or HTTPS endpoints via the Qurated B1 API.'}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-6 text-ink-600 font-mono text-[11px]">
+        <div className="flex items-center gap-4 text-ink-600 font-mono text-[11px]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sage-100 text-sage-800 font-medium">
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            CSV only (.csv)
+          </span>
           <span className="flex items-center gap-1.5">
             <HardDrive className="w-3.5 h-3.5 text-ink-400" />
             {currentList.length} configured
@@ -426,13 +469,13 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             </h3>
             <p className="mt-1 text-xs text-ink-600 max-w-md mx-auto">
               {tab === 'active'
-                ? 'Connect an FTP/SFTP server or HTTPS API endpoint to start ingesting supplier catalog files.'
+                ? 'Connect an FTP/SFTP server or HTTPS endpoint serving a .csv file (CSV files only).'
                 : 'Sources moved to the archive appear here and can be restored anytime.'}
             </p>
-            {tab === 'active' && !query && onAddSourceClick && (
+            {tab === 'active' && !query && (
               <button
                 type="button"
-                onClick={onAddSourceClick}
+                onClick={handleOpenAddSource}
                 className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -445,16 +488,17 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-line font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
-                  <th className="py-3 px-5 font-medium">Source & Target</th>
-                  <th className="py-3 px-4 font-medium">Schedule</th>
-                  <th className="py-3 px-4 font-medium">Last Fetch</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-5 font-medium text-right">Actions</th>
+                  <th className="py-3 px-4 font-medium lg:w-full">Source & Target</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Schedule</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Last Fetch</th>
+                  <th className="py-3 px-3 font-medium whitespace-nowrap">Status</th>
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-xs">
                 {filtered.map((item) => {
                   const { target, resolvedFile } = getTargetAndResolvedFile(item);
+                  const compactTarget = formatCompactTarget(target);
                   const status = getSourceStatusInfo(item, activeRuns[item.id], nowTick);
                   const isPaused = item.status === 'PAUSED';
                   const isBusy =
@@ -462,14 +506,19 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
                   return (
                     <tr key={item.id} className="hover:bg-well/40 transition-colors">
-                      <td className="py-3.5 px-5 max-w-md">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-ink-900">{item.name}</span>
-                          <span className="px-2 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-700">
+                      <td className="py-3.5 px-4 lg:w-full lg:max-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            title={item.name}
+                            className="font-medium text-ink-900 truncate"
+                          >
+                            {item.name}
+                          </span>
+                          <span className="shrink-0 px-1.5 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-700">
                             {item.protocol} · {item.type.toUpperCase()}
                           </span>
                           {isPaused && (
-                            <span className="px-2 py-0.5 rounded-full bg-well border border-line text-[10px] font-medium text-ink-600">
+                            <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-well border border-line text-[10px] font-medium text-ink-600">
                               Paused
                             </span>
                           )}
@@ -482,21 +531,21 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           }
                           className="font-mono text-[11px] text-ink-600 truncate mt-1"
                         >
-                          {target}
+                          {compactTarget}
                         </div>
                         {resolvedFile && (
-                          <div className="text-[11px] text-ink-400 mt-0.5">
+                          <div className="text-[11px] text-ink-400 truncate mt-0.5">
                             Last resolved:{' '}
                             <span className="font-mono text-ink-700">{resolvedFile}</span>
                           </div>
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-ink-600 whitespace-nowrap">
+                      <td className="py-3.5 px-3 font-mono text-[11px] text-ink-600 whitespace-nowrap">
                         {formatScheduleFrequency(item.schedule_cron)}
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-ink-600 whitespace-nowrap">
+                      <td className="py-3.5 px-3 font-mono text-[11px] text-ink-600 whitespace-nowrap">
                         <span
                           title={formatExactFetchTime(item.last_run_finished_at)}
                           className="inline-flex items-center gap-1.5 cursor-help"
@@ -506,7 +555,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-3 min-w-[140px] max-w-[200px]">
                         <div className="flex flex-col items-start gap-1">
                           {status.kind === 'NEVER_RUN' && (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium">
@@ -559,8 +608,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex flex-nowrap items-center gap-1.5">
                           {tab === 'active' && (
                             <button
                               type="button"
@@ -573,13 +622,13 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                             </button>
                           )}
 
-                          {tab === 'active' && onEditSourceClick && (
+                          {tab === 'active' && (
                             <button
                               type="button"
-                              onClick={() => onEditSourceClick(item)}
+                              onClick={() => handleOpenEditSource(item)}
                               className="px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
                             >
-                              {status.kind === 'FAILED' ? 'Fix settings' : 'Details'}
+                              {status.kind === 'FAILED' ? 'Fix settings' : 'Edit / Replace'}
                             </button>
                           )}
 
@@ -654,6 +703,29 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      <SourceFormModal
+        key={
+          editingSource
+            ? `edit-${editingSource.id}`
+            : isAddModalOpen
+              ? 'create'
+              : 'closed'
+        }
+        isOpen={isAddModalOpen || Boolean(editingSource)}
+        initialSource={editingSource}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setEditingSource(null);
+        }}
+        onSaved={async (saved, triggerSync) => {
+          handleTabChange('active');
+          await refreshSourcesForTab('active');
+          if (triggerSync) {
+            void handleSyncSource(saved);
+          }
+        }}
+      />
     </div>
   );
 };
