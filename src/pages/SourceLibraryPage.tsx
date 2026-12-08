@@ -94,12 +94,13 @@ function getTargetAndResolvedFile(source: IngestionSource): {
   const target =
     url ||
     (host
-      ? `${source.protocol || 'FTP'}://${host}${port ? `:${port}` : ''}${remotePath
-        ? remotePath.startsWith('/')
-          ? remotePath
-          : `/${remotePath}`
-        : ''
-      }`
+      ? `${source.protocol || 'FTP'}://${host}${port ? `:${port}` : ''}${
+          remotePath
+            ? remotePath.startsWith('/')
+              ? remotePath
+              : `/${remotePath}`
+            : ''
+        }`
       : remotePath || 'No target configured');
 
   const ext = source as IngestionSource & {
@@ -232,152 +233,34 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
   const [query, setQuery] = useState('');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
 
-  const [activeSources, setActiveSources] = useState<IngestionSource[]>([]);
-  const [archivedSources, setArchivedSources] = useState<IngestionSource[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [apiError, setApiError] = useState<string | null>(null);
-
-  const [activeRuns, setActiveRuns] = useState<Record<string, IngestionRun>>({});
-  const [syncingIds, setSyncingIds] = useState<Record<string, boolean>>({});
-  const [archivingIds, setArchivingIds] = useState<Record<string, boolean>>({});
-  const [nowTick, setNowTick] = useState<number>(() => Date.now());
-
-  const pollControllersRef = useRef<Record<string, AbortController>>({});
-  const checkedProcessingRunsRef = useRef<Set<string>>(new Set());
-
-  const hasFetching = useMemo(
-    () =>
-      activeSources.some(
-        (s) => s.last_run_status === 'PROCESSING' || activeRuns[s.id]?.status === 'PROCESSING'
-      ),
-    [activeSources, activeRuns]
-  );
-
-  useEffect(() => {
-    const interval = window.setInterval(
-      () => setNowTick(Date.now()),
-      hasFetching ? 1000 : 15000
-    );
-    return () => window.clearInterval(interval);
-  }, [hasFetching]);
-
-  useEffect(() => {
-    const controllers = pollControllersRef.current;
-    return () => {
-      Object.values(controllers).forEach((ctrl) => ctrl.abort());
-    };
-  }, []);
-
-  const applyFetchedSources = useCallback(
-    (targetTab: LibraryTab, rows: IngestionSource[]) => {
-      if (targetTab === 'active') {
-        setActiveSources(rows.filter((s) => (s.status ?? 'ACTIVE') !== 'ARCHIVED'));
-      } else {
-        setArchivedSources(rows.filter((s) => s.status === 'ARCHIVED'));
-      }
-    },
-    []
-  );
-
-  const refreshSourcesForTab = useCallback(
-    async (targetTab: LibraryTab, signal?: AbortSignal) => {
-      setIsLoading(true);
-      setApiError(null);
-      try {
-        const rows = await listIngestionSources(merchantId, {
-          status: targetTab === 'archived' ? 'ARCHIVED' : undefined,
-          signal,
-        });
-        if (!signal?.aborted) {
-          applyFetchedSources(targetTab, rows);
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach Qurated Backend API.'
-        );
-      } finally {
-        if (!signal?.aborted) {
-          setIsLoading(false);
-        }
-      }
-    },
-    [applyFetchedSources, merchantId]
-  );
-
-  const handleTabChange = (nextTab: LibraryTab) => {
-    if (nextTab === tab) return;
-    setIsLoading(true);
-    setApiError(null);
-    setTab(nextTab);
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    listIngestionSources(merchantId, {
-      status: tab === 'archived' ? 'ARCHIVED' : undefined,
-      signal: controller.signal,
-    })
-      .then((rows) => {
-        if (!controller.signal.aborted) {
-          applyFetchedSources(tab, rows);
-          setApiError(null);
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
-          return;
-        }
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach Qurated Backend API.'
-        );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [tab, merchantId, applyFetchedSources]);
-
-  // Attach to any already-processing run on initial load so started_at is known for >15s warning
-  useEffect(() => {
-    const controller = new AbortController();
-    activeSources.forEach((src) => {
-      if (src.last_run_status !== 'PROCESSING') {
-        checkedProcessingRunsRef.current.delete(src.id);
-        return;
-      }
-      if (!activeRuns[src.id] && !checkedProcessingRunsRef.current.has(src.id)) {
-        checkedProcessingRunsRef.current.add(src.id);
-        getSourceRuns(src.id, merchantId, undefined, controller.signal)
-          .then((runs) => {
-            if (controller.signal.aborted) return;
-            const running = runs.find((r) => r.status === 'PROCESSING');
-            if (running) {
-              setActiveRuns((prev) => ({ ...prev, [src.id]: running }));
-            }
-          })
-          .catch(() => { });
-      }
-    });
-    return () => controller.abort();
-  }, [activeSources, activeRuns, merchantId]);
-
-  const currentList = tab === 'active' ? activeSources : archivedSources;
+  const {
+    tab,
+    activeSources,
+    archivedSources,
+    currentList,
+    isLoading,
+    apiError,
+    activeRuns,
+    syncingIds,
+    archivingIds,
+    nowTick,
+    handleTabChange,
+    refreshSourcesForTab,
+    handleSyncSource,
+    handleToggleArchive,
+  } = useIngestionSources();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return currentList;
     return currentList.filter((s) => {
       const { target, resolvedFile } = getTargetAndResolvedFile(s);
-      return `${s.name} ${s.protocol} ${s.type} ${target} ${resolvedFile ?? ''} ${s.schedule_cron ?? ''
-        }`
+      return `${s.name} ${s.protocol} ${s.type} ${target} ${resolvedFile ?? ''} ${
+        s.schedule_cron ?? ''
+      }`
         .toLowerCase()
         .includes(q);
     });
@@ -385,75 +268,22 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
   const selectedSource = currentList.find((s) => s.id === selectedSourceId);
 
-  const handleSyncSource = async (source: IngestionSource) => {
-    if (syncingIds[source.id] || source.status === 'PAUSED') return;
-
-    pollControllersRef.current[source.id]?.abort();
-    const controller = new AbortController();
-    pollControllersRef.current[source.id] = controller;
-
-    setSyncingIds((prev) => ({ ...prev, [source.id]: true }));
-    setApiError(null);
-    setActiveRuns((prev) => ({
-      ...prev,
-      [source.id]: {
-        id: `run-${source.id}`,
-        source_id: source.id,
-        status: 'PROCESSING',
-        started_at: new Date().toISOString(),
-      },
-    }));
-
-    try {
-      const finalRun = await triggerAndPollSync(
-        source.id,
-        merchantId,
-        (run) => {
-          setActiveRuns((prev) => ({ ...prev, [source.id]: run }));
-        },
-        controller.signal
-      );
-      if (finalRun) {
-        setActiveRuns((prev) => ({ ...prev, [source.id]: finalRun }));
-      } else {
-        setActiveRuns((prev) => {
-          const next = { ...prev };
-          delete next[source.id];
-          return next;
-        });
-      }
-      await refreshSourcesForTab(tab);
-    } catch (err) {
-      setActiveRuns((prev) => {
-        const next = { ...prev };
-        delete next[source.id];
-        return next;
-      });
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      setApiError(
-        err instanceof Error ? err.message : `Failed to sync "${source.name}".`
-      );
-    } finally {
-      setSyncingIds((prev) => ({ ...prev, [source.id]: false }));
+  const handleOpenAddSource = () => {
+    if (onAddSourceClick) {
+      onAddSourceClick();
+      return;
     }
+    setEditingSource(null);
+    setIsAddModalOpen(true);
   };
 
-  const handleToggleArchive = async (source: IngestionSource) => {
-    setArchivingIds((prev) => ({ ...prev, [source.id]: true }));
-    setApiError(null);
-    try {
-      const nextStatus = tab === 'active' ? 'ARCHIVED' : 'ACTIVE';
-      await updateIngestionSource(source.id, { status: nextStatus }, merchantId);
-      await refreshSourcesForTab(tab);
-    } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : `Failed to update status for "${source.name}".`
-      );
-    } finally {
-      setArchivingIds((prev) => ({ ...prev, [source.id]: false }));
+  const handleOpenEditSource = (source: IngestionSource) => {
+    if (onEditSourceClick) {
+      onEditSourceClick(source);
+      return;
     }
+    setIsAddModalOpen(false);
+    setEditingSource(source);
   };
 
   return (
@@ -528,13 +358,14 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <div className="font-semibold text-ink-900">
               {isLoading
                 ? 'Loading sources...'
-                : `${currentList.length} ${tab === 'archived' ? 'archived sources' : 'active sources'
-                }`}
+                : `${currentList.length} ${
+                    tab === 'archived' ? 'archived sources' : 'active sources'
+                  }`}
             </div>
             <div className="text-ink-600 text-[11px]">
               {tab === 'archived'
                 ? 'Archived sources are excluded from scheduled and manual syncs until restored.'
-                : 'CSV files only (.csv) — fetched from FTP/SFTP or HTTP/HTTPS endpoints via the Qurated B1 API.'}
+                : 'CSV files only (.csv) — fetched from FTP/SFTP or HTTPS endpoints via the Qurated B1 API.'}
             </div>
           </div>
         </div>
@@ -558,10 +389,11 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <button
               type="button"
               onClick={() => handleTabChange('active')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${tab === 'active'
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${
+                tab === 'active'
                   ? 'bg-well border border-line text-ink-900'
                   : 'text-ink-600 hover:text-ink-900'
-                }`}
+              }`}
             >
               Active
               <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-well text-ink-600">
@@ -571,10 +403,11 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <button
               type="button"
               onClick={() => handleTabChange('archived')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${tab === 'archived'
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${
+                tab === 'archived'
                   ? 'bg-well border border-line text-ink-900'
                   : 'text-ink-600 hover:text-ink-900'
-                }`}
+              }`}
             >
               Archived
               <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-sage-100 text-sage-700">
@@ -636,7 +469,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             </h3>
             <p className="mt-1 text-xs text-ink-600 max-w-md mx-auto">
               {tab === 'active'
-                ? 'Connect an FTP/SFTP server or HTTP/HTTPS endpoint serving a .csv file (CSV files only).'
+                ? 'Connect an FTP/SFTP server or HTTPS endpoint serving a .csv file (CSV files only).'
                 : 'Sources moved to the archive appear here and can be restored anytime.'}
             </p>
             {tab === 'active' && !query && (
@@ -762,12 +595,13 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           )}
 
                           <span
-                            className={`text-[11px] ${status.kind === 'FAILED'
+                            className={`text-[11px] ${
+                              status.kind === 'FAILED'
                                 ? 'text-red-700'
                                 : status.kind === 'WARNING'
                                   ? 'text-amber-800'
                                   : 'text-ink-400'
-                              }`}
+                            }`}
                           >
                             {status.subtext}
                           </span>
@@ -879,14 +713,13 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
               : 'closed'
         }
         isOpen={isAddModalOpen || Boolean(editingSource)}
-        merchantId={merchantId}
         initialSource={editingSource}
         onClose={() => {
           setIsAddModalOpen(false);
           setEditingSource(null);
         }}
         onSaved={async (saved, triggerSync) => {
-          setTab('active');
+          handleTabChange('active');
           await refreshSourcesForTab('active');
           if (triggerSync) {
             void handleSyncSource(saved);

@@ -27,7 +27,6 @@ type FtpProtocolChoice = 'FTP' | 'SFTP';
 
 interface SourceFormModalProps {
   isOpen: boolean;
-  merchantId: string;
   initialSource?: IngestionSource | null;
   onClose: () => void;
   onSaved: (source: IngestionSource, triggerSync: boolean) => Promise<void> | void;
@@ -440,7 +439,6 @@ const SecretInput: React.FC<SecretInputProps> = ({
 
 export const SourceFormModal: React.FC<SourceFormModalProps> = ({
   isOpen,
-  merchantId,
   initialSource,
   onClose,
   onSaved,
@@ -585,9 +583,9 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
           updatePayload.protocol = full.protocol;
           updatePayload.connection_config = full.connection_config;
         }
-        saved = await updateIngestionSource(initialSource.id, updatePayload, merchantId);
+        saved = await updateIngestionSource(initialSource.id, updatePayload);
       } else {
-        saved = await createIngestionSource(buildCreatePayload(), merchantId);
+        saved = await createIngestionSource(buildCreatePayload());
       }
 
       await onSaved(saved, fetchAfterSave);
