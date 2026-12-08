@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Archive,
   HardDrive,
@@ -17,17 +17,13 @@ import {
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
 import { useWorkspace } from '../context/useWorkspace';
+import { useIngestionSources } from '../hooks/useIngestionSources';
 import {
   IngestionRun,
   IngestionSource,
   formatFetchError,
-  getSourceRuns,
-  listIngestionSources,
-  triggerAndPollSync,
-  updateIngestionSource,
 } from '../services/api';
 
-type LibraryTab = 'active' | 'archived';
 type BadgeKind = 'NEVER_RUN' | 'FETCHING' | 'SUCCESS' | 'WARNING' | 'FAILED';
 
 interface SourceLibraryPageProps {
@@ -211,149 +207,28 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   onAddSourceClick,
   onEditSourceClick,
 }) => {
-  const { setActiveScreen, merchantId } = useWorkspace();
+  const { setActiveScreen } = useWorkspace();
 
-  const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
 
-  const [activeSources, setActiveSources] = useState<IngestionSource[]>([]);
-  const [archivedSources, setArchivedSources] = useState<IngestionSource[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [apiError, setApiError] = useState<string | null>(null);
+  const {
+    tab,
+    activeSources,
+    archivedSources,
+    currentList,
+    isLoading,
+    apiError,
+    activeRuns,
+    syncingIds,
+    archivingIds,
+    nowTick,
+    handleTabChange,
+    refreshSourcesForTab,
+    handleSyncSource,
+    handleToggleArchive,
+  } = useIngestionSources();
 
-  const [activeRuns, setActiveRuns] = useState<Record<string, IngestionRun>>({});
-  const [syncingIds, setSyncingIds] = useState<Record<string, boolean>>({});
-  const [archivingIds, setArchivingIds] = useState<Record<string, boolean>>({});
-  const [nowTick, setNowTick] = useState<number>(() => Date.now());
-
-  const pollControllersRef = useRef<Record<string, AbortController>>({});
-  const checkedProcessingRunsRef = useRef<Set<string>>(new Set());
-
-  const hasFetching = useMemo(
-    () =>
-      activeSources.some(
-        (s) => s.last_run_status === 'PROCESSING' || activeRuns[s.id]?.status === 'PROCESSING'
-      ),
-    [activeSources, activeRuns]
-  );
-
-  useEffect(() => {
-    const interval = window.setInterval(
-      () => setNowTick(Date.now()),
-      hasFetching ? 1000 : 15000
-    );
-    return () => window.clearInterval(interval);
-  }, [hasFetching]);
-
-  useEffect(() => {
-    const controllers = pollControllersRef.current;
-    return () => {
-      Object.values(controllers).forEach((ctrl) => ctrl.abort());
-    };
-  }, []);
-
-  const applyFetchedSources = useCallback(
-    (targetTab: LibraryTab, rows: IngestionSource[]) => {
-      if (targetTab === 'active') {
-        setActiveSources(rows.filter((s) => (s.status ?? 'ACTIVE') !== 'ARCHIVED'));
-      } else {
-        setArchivedSources(rows.filter((s) => s.status === 'ARCHIVED'));
-      }
-    },
-    []
-  );
-
-  const refreshSourcesForTab = useCallback(
-    async (targetTab: LibraryTab, signal?: AbortSignal) => {
-      setIsLoading(true);
-      setApiError(null);
-      try {
-        const rows = await listIngestionSources(merchantId, {
-          status: targetTab === 'archived' ? 'ARCHIVED' : undefined,
-          signal,
-        });
-        if (!signal?.aborted) {
-          applyFetchedSources(targetTab, rows);
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach Qurated Backend API.'
-        );
-      } finally {
-        if (!signal?.aborted) {
-          setIsLoading(false);
-        }
-      }
-    },
-    [applyFetchedSources, merchantId]
-  );
-
-  const handleTabChange = (nextTab: LibraryTab) => {
-    if (nextTab === tab) return;
-    setIsLoading(true);
-    setApiError(null);
-    setTab(nextTab);
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    listIngestionSources(merchantId, {
-      status: tab === 'archived' ? 'ARCHIVED' : undefined,
-      signal: controller.signal,
-    })
-      .then((rows) => {
-        if (!controller.signal.aborted) {
-          applyFetchedSources(tab, rows);
-          setApiError(null);
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || (err as { name?: string })?.name === 'AbortError') {
-          return;
-        }
-        setApiError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach Qurated Backend API.'
-        );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [tab, merchantId, applyFetchedSources]);
-
-  // Attach to any already-processing run on initial load so started_at is known for >15s warning
-  useEffect(() => {
-    const controller = new AbortController();
-    activeSources.forEach((src) => {
-      if (src.last_run_status !== 'PROCESSING') {
-        checkedProcessingRunsRef.current.delete(src.id);
-        return;
-      }
-      if (!activeRuns[src.id] && !checkedProcessingRunsRef.current.has(src.id)) {
-        checkedProcessingRunsRef.current.add(src.id);
-        getSourceRuns(src.id, merchantId, undefined, controller.signal)
-          .then((runs) => {
-            if (controller.signal.aborted) return;
-            const running = runs.find((r) => r.status === 'PROCESSING');
-            if (running) {
-              setActiveRuns((prev) => ({ ...prev, [src.id]: running }));
-            }
-          })
-          .catch(() => {});
-      }
-    });
-    return () => controller.abort();
-  }, [activeSources, activeRuns, merchantId]);
-
-  const currentList = tab === 'active' ? activeSources : archivedSources;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -369,77 +244,6 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   }, [currentList, query]);
 
   const selectedSource = currentList.find((s) => s.id === selectedSourceId);
-
-  const handleSyncSource = async (source: IngestionSource) => {
-    if (syncingIds[source.id] || source.status === 'PAUSED') return;
-
-    pollControllersRef.current[source.id]?.abort();
-    const controller = new AbortController();
-    pollControllersRef.current[source.id] = controller;
-
-    setSyncingIds((prev) => ({ ...prev, [source.id]: true }));
-    setApiError(null);
-    setActiveRuns((prev) => ({
-      ...prev,
-      [source.id]: {
-        id: `run-${source.id}`,
-        source_id: source.id,
-        status: 'PROCESSING',
-        started_at: new Date().toISOString(),
-      },
-    }));
-
-    try {
-      const finalRun = await triggerAndPollSync(
-        source.id,
-        merchantId,
-        (run) => {
-          setActiveRuns((prev) => ({ ...prev, [source.id]: run }));
-        },
-        controller.signal
-      );
-      if (finalRun) {
-        setActiveRuns((prev) => ({ ...prev, [source.id]: finalRun }));
-      } else {
-        setActiveRuns((prev) => {
-          const next = { ...prev };
-          delete next[source.id];
-          return next;
-        });
-      }
-      await refreshSourcesForTab(tab);
-    } catch (err) {
-      setActiveRuns((prev) => {
-        const next = { ...prev };
-        delete next[source.id];
-        return next;
-      });
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      setApiError(
-        err instanceof Error ? err.message : `Failed to sync "${source.name}".`
-      );
-    } finally {
-      setSyncingIds((prev) => ({ ...prev, [source.id]: false }));
-    }
-  };
-
-  const handleToggleArchive = async (source: IngestionSource) => {
-    setArchivingIds((prev) => ({ ...prev, [source.id]: true }));
-    setApiError(null);
-    try {
-      const nextStatus = tab === 'active' ? 'ARCHIVED' : 'ACTIVE';
-      await updateIngestionSource(source.id, { status: nextStatus }, merchantId);
-      await refreshSourcesForTab(tab);
-    } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : `Failed to update status for "${source.name}".`
-      );
-    } finally {
-      setArchivingIds((prev) => ({ ...prev, [source.id]: false }));
-    }
-  };
 
   return (
     <div>

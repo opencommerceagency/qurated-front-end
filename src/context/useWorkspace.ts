@@ -12,8 +12,6 @@ export interface WorkspaceContextValue {
   activeScreen: ScreenId;
   setActiveScreen: (screen: ScreenId) => void;
   isConnected: boolean;
-  merchantId: string;
-  setMerchantId: (id: string) => void;
   products: ProductRecord[];
   activeProductIndex: number;
   setActiveProductIndex: (idx: number) => void;

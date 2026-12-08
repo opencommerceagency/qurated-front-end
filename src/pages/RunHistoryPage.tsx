@@ -61,7 +61,6 @@ export const RunHistoryPage: React.FC = () => {
     triggerSampleRun,
     setActiveScreen,
     isConnected,
-    merchantId,
   } = useWorkspace();
 
   const [ingestionSources, setIngestionSources] = useState<IngestionSource[]>([]);
@@ -72,11 +71,11 @@ export const RunHistoryPage: React.FC = () => {
 
   const fetchAllIngestionData = useCallback(
     async (signal?: AbortSignal) => {
-      const liveSources = await listIngestionSources(merchantId, { signal });
+      const liveSources = await listIngestionSources({ signal });
       const runGroups = await Promise.all(
         liveSources.map(async (src) => {
           try {
-            const srcRuns = await getSourceRuns(src.id, merchantId, undefined, signal);
+            const srcRuns = await getSourceRuns(src.id, signal);
             return srcRuns.map((r) => ({
               ...r,
               sourceName: src.name,
@@ -95,7 +94,7 @@ export const RunHistoryPage: React.FC = () => {
         );
       return { liveSources, merged };
     },
-    [merchantId]
+    []
   );
 
   const loadLiveIngestionRuns = useCallback(async () => {

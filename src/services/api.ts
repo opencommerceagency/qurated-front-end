@@ -6,18 +6,19 @@ import {
   UserPreferences,
 } from '../types/catalog';
 
-const RAW_API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
+const RAW_API_URL = (import.meta.env.VITE_API_URL || '').trim();
 
-const ROOT_API_URL = RAW_API_URL.replace(/\/+$/, '').replace(/\/api$/, '');
+const ROOT_API_URL = RAW_API_URL
+  ? RAW_API_URL.replace(/\/+$/, '').replace(/\/api$/, '')
+  : '';
 const API_BASE_URL = `${ROOT_API_URL}/api`;
-
-export const DEFAULT_API_KEY = import.meta.env.VITE_API_KEY || '';
-export const DEFAULT_MERCHANT_ID = import.meta.env.VITE_MERCHANT_ID || '';
 
 // Cloud Run scales to zero when idle and can take ~2-3s to wake up on the first request.
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Manual sync polling: 60 attempts x 2s = 2 minutes max before giving up on a stuck run.
+export const SYNC_POLL_INTERVAL_MS = 2_000;
+export const MAX_SYNC_POLL_ATTEMPTS = 60;
 
 export type SourceProtocol = 'HTTP' | 'HTTPS' | 'FTP' | 'SFTP';
 export type SourceLifecycleStatus = 'ACTIVE' | 'PAUSED' | 'ARCHIVED';
@@ -147,42 +148,13 @@ export interface WorkspaceSnapshot {
 }
 
 export function buildSourceHeaders(
-  merchantId = DEFAULT_MERCHANT_ID,
-  apiKey = DEFAULT_API_KEY,
   includeJsonContentType = true
 ): Record<string, string> {
   const headers: Record<string, string> = {};
   if (includeJsonContentType) {
     headers['Content-Type'] = 'application/json';
   }
-  if (apiKey) {
-    headers['x-api-key'] = apiKey;
-  }
-  if (merchantId) {
-    headers['x-merchant-id'] = merchantId;
-  }
   return headers;
-}
-
-function assertSourceRequestConfig(merchantId: string, apiKey: string): void {
-  if (!apiKey.trim()) {
-    throw new SourceApiError(
-      'Missing API key (VITE_API_KEY). Configure VITE_API_KEY in .env.',
-      401,
-      {},
-      'Missing API key (VITE_API_KEY).',
-      'MISSING_API_KEY'
-    );
-  }
-  if (!merchantId.trim() || !UUID_REGEX.test(merchantId.trim())) {
-    throw new SourceApiError(
-      'Invalid or missing tenant UUID (x-merchant-id / VITE_MERCHANT_ID).',
-      400,
-      {},
-      'Invalid or missing tenant UUID.',
-      'INVALID_MERCHANT_ID'
-    );
-  }
 }
 
 async function fetchWithTimeout(
@@ -409,7 +381,7 @@ async function parseErrorResponse(res: Response): Promise<SourceApiError> {
     formError =
       typeof payload?.error === 'string'
         ? payload.error
-        : 'Unauthorized: Check your VITE_API_KEY configuration.';
+        : 'Unauthorized: Check your server-side API_KEY proxy configuration.';
   } else if (res.status === 500 && !payload?.error && !payload?.message) {
     formError = 'Backend server error (500). Please try again shortly.';
   }
@@ -429,12 +401,8 @@ export async function checkBackendHealth(signal?: AbortSignal): Promise<boolean>
 }
 
 export async function listIngestionSources(
-  merchantId = DEFAULT_MERCHANT_ID,
-  options?: { status?: SourceLifecycleStatus; apiKey?: string; signal?: AbortSignal }
+  options?: { status?: SourceLifecycleStatus; signal?: AbortSignal }
 ): Promise<IngestionSource[]> {
-  const effectiveKey = options?.apiKey ?? DEFAULT_API_KEY;
-  assertSourceRequestConfig(merchantId, effectiveKey);
-
   const params = new URLSearchParams();
   if (options?.status) {
     params.set('status', options.status);
@@ -442,7 +410,7 @@ export async function listIngestionSources(
   const query = params.toString() ? `?${params.toString()}` : '';
   const res = await fetchWithTimeout(`${API_BASE_URL}/sources${query}`, {
     method: 'GET',
-    headers: buildSourceHeaders(merchantId, effectiveKey, false),
+    headers: buildSourceHeaders(false),
     signal: options?.signal,
   });
 
@@ -457,15 +425,11 @@ export async function listIngestionSources(
 }
 
 export async function createIngestionSource(
-  input: CreateIngestionSourceInput,
-  merchantId = DEFAULT_MERCHANT_ID,
-  apiKey = DEFAULT_API_KEY
+  input: CreateIngestionSourceInput
 ): Promise<IngestionSource> {
-  assertSourceRequestConfig(merchantId, apiKey);
-
   const res = await fetchWithTimeout(`${API_BASE_URL}/sources`, {
     method: 'POST',
-    headers: buildSourceHeaders(merchantId, apiKey, true),
+    headers: buildSourceHeaders(true),
     body: JSON.stringify(input),
   });
 
@@ -479,12 +443,8 @@ export async function createIngestionSource(
 
 export async function updateIngestionSource(
   sourceId: string,
-  input: UpdateIngestionSourceInput,
-  merchantId = DEFAULT_MERCHANT_ID,
-  apiKey = DEFAULT_API_KEY
+  input: UpdateIngestionSourceInput
 ): Promise<IngestionSource> {
-  assertSourceRequestConfig(merchantId, apiKey);
-
   if (
     input.connection_config &&
     hasMaskedSecretValue(input.connection_config as Record<string, unknown>)
@@ -499,7 +459,7 @@ export async function updateIngestionSource(
 
   const res = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}`, {
     method: 'PUT',
-    headers: buildSourceHeaders(merchantId, apiKey, true),
+    headers: buildSourceHeaders(true),
     body: JSON.stringify(input),
   });
 
@@ -513,15 +473,11 @@ export async function updateIngestionSource(
 
 export async function getSourceRuns(
   sourceId: string,
-  merchantId = DEFAULT_MERCHANT_ID,
-  apiKey = DEFAULT_API_KEY,
   signal?: AbortSignal
 ): Promise<IngestionRun[]> {
-  assertSourceRequestConfig(merchantId, apiKey);
-
   const res = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}/runs`, {
     method: 'GET',
-    headers: buildSourceHeaders(merchantId, apiKey, false),
+    headers: buildSourceHeaders(false),
     signal,
   });
 
@@ -537,14 +493,10 @@ export async function getSourceRuns(
 
 export async function triggerAndPollSync(
   sourceId: string,
-  merchantId = DEFAULT_MERCHANT_ID,
   onUpdate?: (run: IngestionRun) => void,
-  signal?: AbortSignal,
-  apiKey = DEFAULT_API_KEY
+  signal?: AbortSignal
 ): Promise<IngestionRun | null> {
-  assertSourceRequestConfig(merchantId, apiKey);
-
-  const headers = buildSourceHeaders(merchantId, apiKey, true);
+  const headers = buildSourceHeaders(true);
   const syncRes = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}/sync`, {
     method: 'POST',
     headers,
@@ -557,20 +509,30 @@ export async function triggerAndPollSync(
     const body = await syncRes.json();
     runId = body.run_id;
   } else if (syncRes.status === 409) {
-    const runs = await getSourceRuns(sourceId, merchantId, apiKey, signal);
+    const runs = await getSourceRuns(sourceId, signal);
     runId = runs.find((r) => r.status === 'PROCESSING')?.id;
     if (!runId) return null;
   } else {
     throw await parseErrorResponse(syncRes);
   }
 
+  let attempts = 2;
+
   while (!signal?.aborted) {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (attempts >= MAX_SYNC_POLL_ATTEMPTS) {
+      const msg = `Sync is still running on the server after ${Math.round(
+        (MAX_SYNC_POLL_ATTEMPTS * SYNC_POLL_INTERVAL_MS) / 60_000
+      )} minutes. Refresh in a moment to check the final status.`;
+      throw new SourceApiError(msg, 408, {}, msg, 'SYNC_POLL_TIMEOUT');
+    }
+    attempts += 1;
+
+    await new Promise((resolve) => setTimeout(resolve, SYNC_POLL_INTERVAL_MS));
     if (signal?.aborted) break;
 
     const runRes = await fetchWithTimeout(`${API_BASE_URL}/sources/runs/${runId}`, {
       method: 'GET',
-      headers: buildSourceHeaders(merchantId, apiKey, false),
+      headers: buildSourceHeaders(false),
       signal,
     });
     if (!runRes.ok) {
@@ -846,14 +808,13 @@ export async function fetchWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
 }
 
 export async function syncBackendAction(endpoint: string, payload: unknown): Promise<boolean> {
-  if (!RAW_API_URL) return false;
   try {
     const normalizedEndpoint = endpoint.startsWith('/api')
       ? endpoint
       : `/api${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
     const res = await fetchWithTimeout(`${ROOT_API_URL}${normalizedEndpoint}`, {
       method: 'POST',
-      headers: buildSourceHeaders(DEFAULT_MERCHANT_ID, DEFAULT_API_KEY, true),
+      headers: buildSourceHeaders(true),
       body: JSON.stringify(payload),
     });
     return res.ok;
