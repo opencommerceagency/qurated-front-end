@@ -23,7 +23,10 @@ import {
 } from '../services/api';
 
 type SourceKind = 'ftp' | 'api';
-type FtpProtocolChoice = 'FTP' | 'SFTP';
+type FtpProtocolChoice = 'SFTP';
+type SchedulePreset = 'manual' | 'hourly' | 'every_6h' | 'daily' | 'custom';
+type CsvDelimiter = 'auto' | ',' | ';' | '\t';
+type CsvEncoding = 'utf-8' | 'latin1' | 'win1252';
 
 interface SourceFormModalProps {
   isOpen: boolean;
@@ -49,6 +52,12 @@ interface FormValues {
   bearerToken: string;
   apiUser: string;
   apiPassword: string;
+  schedulePreset: SchedulePreset;
+  dailyHour: string;
+  customCron: string;
+  delimiter: CsvDelimiter;
+  encoding: CsvEncoding;
+  skipRows: string;
 }
 
 type FieldKey = keyof FormValues;
@@ -56,9 +65,9 @@ type FieldKey = keyof FormValues;
 const DEFAULT_VALUES: FormValues = {
   name: '',
   sourceKind: 'ftp',
-  ftpProtocol: 'FTP',
+  ftpProtocol: 'SFTP',
   host: '',
-  port: '21',
+  port: '22',
   ftpUser: '',
   ftpPassword: '',
   remotePath: '',
@@ -70,6 +79,12 @@ const DEFAULT_VALUES: FormValues = {
   bearerToken: '',
   apiUser: '',
   apiPassword: '',
+  schedulePreset: 'manual',
+  dailyHour: '4',
+  customCron: '',
+  delimiter: 'auto',
+  encoding: 'utf-8',
+  skipRows: '0',
 };
 
 const LOCAL_OR_PRIVATE_IPV4_RE =
@@ -98,17 +113,70 @@ function inferAuthType(cfg: Record<string, unknown>): ApiAuthType {
   return 'none';
 }
 
+function parseScheduleFromCron(cron?: string | null): {
+  schedulePreset: SchedulePreset;
+  dailyHour: string;
+  customCron: string;
+} {
+  const c = (cron || '').trim();
+  if (!c) {
+    return { schedulePreset: 'manual', dailyHour: '4', customCron: '' };
+  }
+  if (c === '0 * * * *') {
+    return { schedulePreset: 'hourly', dailyHour: '4', customCron: '' };
+  }
+  if (c === '0 */6 * * *') {
+    return { schedulePreset: 'every_6h', dailyHour: '4', customCron: '' };
+  }
+  const dailyMatch = /^0\s+(\d{1,2})\s+\*\s+\*\s+\*$/.exec(c);
+  if (dailyMatch) {
+    const hourNum = Number(dailyMatch[1]);
+    if (hourNum >= 0 && hourNum <= 23) {
+      return { schedulePreset: 'daily', dailyHour: String(hourNum), customCron: '' };
+    }
+  }
+  return { schedulePreset: 'custom', dailyHour: '4', customCron: c };
+}
+
+function buildCronFromSchedule(v: FormValues): string | null {
+  switch (v.schedulePreset) {
+    case 'hourly':
+      return '0 * * * *';
+    case 'every_6h':
+      return '0 */6 * * *';
+    case 'daily':
+      return `0 ${Number(v.dailyHour)} * * *`;
+    case 'custom':
+      return v.customCron.trim() || null;
+    default:
+      return null;
+  }
+}
+
+function parseDelimiter(raw: unknown): CsvDelimiter {
+  if (raw === ',' || raw === ';' || raw === '\t' || raw === 'auto') return raw;
+  return 'auto';
+}
+
+function parseEncoding(raw: unknown): CsvEncoding {
+  if (raw === 'utf-8' || raw === 'latin1' || raw === 'win1252') return raw;
+  return 'utf-8';
+}
+
 function buildInitialValues(source?: IngestionSource | null): FormValues {
   if (!source) return DEFAULT_VALUES;
 
   const cfg = (source.connection_config || {}) as Record<string, unknown>;
+  const dialect = (source.dialect_config || {}) as Record<string, unknown>;
   const isFtp =
     source.protocol === 'FTP' ||
     source.protocol === 'SFTP' ||
     (typeof cfg.host === 'string' && cfg.host.length > 0 && !cfg.url);
 
-  const ftpProtocol: FtpProtocolChoice = source.protocol === 'SFTP' ? 'SFTP' : 'FTP';
-  const defaultPort = ftpProtocol === 'SFTP' ? '22' : '21';
+  const ftpProtocol: FtpProtocolChoice = 'SFTP';
+  const defaultPort = '22';
+  const parsedSchedule = parseScheduleFromCron(source.schedule_cron);
+  const rawSkipRows = cfg.skip_rows ?? dialect.skip_rows;
 
   return {
     name: source.name || '',
@@ -135,6 +203,13 @@ function buildInitialValues(source?: IngestionSource | null): FormValues {
     bearerToken: '',
     apiUser: !isFtp && typeof cfg.user === 'string' ? cfg.user : '',
     apiPassword: '',
+    ...parsedSchedule,
+    delimiter: parseDelimiter(cfg.delimiter ?? dialect.delimiter),
+    encoding: parseEncoding(cfg.encoding ?? dialect.encoding),
+    skipRows:
+      typeof rawSkipRows === 'number' && Number.isInteger(rawSkipRows) && rawSkipRows >= 0
+        ? String(rawSkipRows)
+        : '0',
   };
 }
 
@@ -157,6 +232,12 @@ function hasStoredSecretForSource(
 function hasConnectionChanged(v: FormValues, source: IngestionSource): boolean {
   const initial = buildInitialValues(source);
   if (v.sourceKind !== initial.sourceKind) return true;
+
+  const csvChanged =
+    v.delimiter !== initial.delimiter ||
+    v.encoding !== initial.encoding ||
+    v.skipRows.trim() !== initial.skipRows.trim();
+  if (csvChanged) return true;
 
   if (v.sourceKind === 'ftp') {
     return (
@@ -225,7 +306,7 @@ function validateRemotePath(rawPath: string): string | undefined {
   const path = rawPath.trim();
   if (!path) return 'File path or pattern is required.';
   if (path.includes('\0')) return 'File path contains invalid null characters.';
-  if (path.includes('\\')) return 'Use forward slashes (/) for remote FTP/SFTP paths.';
+  if (path.includes('\\')) return 'Use forward slashes (/) for remote SFTP paths.';
   if (/(^|\/)\.\.(\/|$)/.test(path) || path.includes('..')) {
     return 'Directory traversal (..) is not allowed in file paths.';
   }
@@ -355,13 +436,20 @@ function validateField(
       }
       return undefined;
     }
+    case 'skipRows': {
+      const trimmed = v.skipRows.trim();
+      if (!trimmed) return 'Skip rows must be 0 or greater.';
+      if (!/^\d+$/.test(trimmed)) return 'Skip rows must be a whole number (0 or greater).';
+      if (Number(trimmed) > 1000) return 'Skip rows cannot exceed 1000.';
+      return undefined;
+    }
     default:
       return undefined;
   }
 }
 
 function getVisibleFields(v: FormValues): FieldKey[] {
-  const fields: FieldKey[] = ['name'];
+  const fields: FieldKey[] = ['name', 'skipRows'];
   if (v.sourceKind === 'ftp') {
     fields.push('host', 'port', 'ftpUser', 'ftpPassword', 'remotePath');
     return fields;
@@ -488,11 +576,10 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
   };
 
   const handleFtpProtocolChange = (protocol: FtpProtocolChoice) => {
-    const defaultPort = protocol === 'SFTP' ? '22' : '21';
     setValues((prev) => ({
       ...prev,
       ftpProtocol: protocol,
-      port: portCustomized ? prev.port : defaultPort,
+      port: portCustomized ? prev.port : '22',
     }));
     if (!portCustomized) {
       setErrors((prev) => ({ ...prev, port: undefined }));
@@ -514,6 +601,14 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
   };
 
   const buildCreatePayload = (): CreateIngestionSourceInput => {
+    const skipRows = Number(values.skipRows.trim() || '0');
+    const dialectConfig = {
+      delimiter: values.delimiter,
+      encoding: values.encoding,
+      skip_rows: skipRows,
+    };
+    const scheduleCron = buildCronFromSchedule(values);
+
     if (values.sourceKind === 'ftp') {
       return {
         name: values.name.trim(),
@@ -526,7 +621,10 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
           password: values.ftpPassword,
           remotePath: values.remotePath.trim(),
           secure: true,
+          ...dialectConfig,
         },
+        dialect_config: dialectConfig,
+        schedule_cron: scheduleCron,
       };
     }
 
@@ -534,6 +632,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
       url: values.url.trim(),
       http_method: values.httpMethod,
       auth_type: values.authType,
+      ...dialectConfig,
     };
 
     if (values.authType === 'api_key') {
@@ -551,6 +650,8 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
       type: 'csv',
       protocol: 'HTTPS',
       connection_config: connectionConfig,
+      dialect_config: dialectConfig,
+      schedule_cron: scheduleCron,
     };
   };
 
@@ -577,11 +678,13 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
         const connectionDirty = hasConnectionChanged(values, initialSource);
         const updatePayload: UpdateIngestionSourceInput = {
           name: values.name.trim(),
+          schedule_cron: buildCronFromSchedule(values),
         };
         if (connectionDirty) {
           const full = buildCreatePayload();
           updatePayload.protocol = full.protocol;
           updatePayload.connection_config = full.connection_config;
+          updatePayload.dialect_config = full.dialect_config;
         }
         saved = await updateIngestionSource(initialSource.id, updatePayload);
       } else {
@@ -625,7 +728,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
   const ftpSecretPlaceholder =
     isEditMode && hasStoredSecretForSource(initialSource, 'ftp', 'none')
       ? 'Saved — leave blank if only renaming, or re-enter when changing file'
-      : 'Enter FTP password';
+      : 'Enter SFTP password';
 
   const apiKeyPlaceholder =
     isEditMode && hasStoredSecretForSource(initialSource, 'api', 'api_key')
@@ -689,7 +792,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
             <FileSpreadsheet className="w-3.5 h-3.5 text-sage-700 shrink-0 mt-0.5" />
             <span>
               <strong className="text-ink-900">CSV files only:</strong> Point this source to a{' '}
-              <code className="font-mono">.csv</code> file via FTP/SFTP or an HTTP/HTTPS URL.{' '}
+              <code className="font-mono">.csv</code> file via SFTP or an HTTPS URL.{' '}
               {isEditMode
                 ? 'To switch to a newer CSV version, update the file path or endpoint URL below.'
                 : 'PDF, Excel (.xlsx), and direct local file drops are not supported here.'}
@@ -754,7 +857,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                 }`}
               >
                 <Server className="w-3.5 h-3.5" />
-                FTP / SFTP
+                SFTP
               </button>
               <button
                 type="button"
@@ -767,14 +870,14 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                 }`}
               >
                 <Globe className="w-3.5 h-3.5" />
-                API Endpoint
+                HTTPS API
               </button>
             </div>
           </div>
 
           {values.sourceKind === 'ftp' ? (
             <div className="space-y-4">
-              {/* Protocol (FTP / SFTP) + Port */}
+              {/* Protocol (SFTP) + Port */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label
@@ -792,7 +895,6 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                     }
                     className="w-full px-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600"
                   >
-                    <option value="FTP">FTP</option>
                     <option value="SFTP">SFTP</option>
                   </select>
                 </div>
@@ -809,7 +911,7 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                       id="ftp-host"
                       type="text"
                       value={values.host}
-                      placeholder="ftp.supplier.example.com"
+                      placeholder="sftp.supplier.example.com"
                       disabled={isSubmitting}
                       onChange={(e) => updateField('host', e.target.value)}
                       onBlur={() => handleBlur('host')}
@@ -1150,6 +1252,143 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
               )}
             </div>
           )}
+
+          {/* Fetch Schedule */}
+          <div className="pt-4 border-t border-line space-y-3">
+            <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
+              Fetch schedule & CSV parsing
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="source-schedule"
+                  className="block text-xs font-medium text-ink-900 mb-1.5"
+                >
+                  Fetch schedule
+                </label>
+                <select
+                  id="source-schedule"
+                  value={values.schedulePreset}
+                  disabled={isSubmitting}
+                  onChange={(e) =>
+                    updateField('schedulePreset', e.target.value as SchedulePreset)
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600"
+                >
+                  <option value="manual">Manual only</option>
+                  <option value="hourly">Every hour</option>
+                  <option value="every_6h">Every 6 hours</option>
+                  <option value="daily">Daily at specific time</option>
+                  {values.schedulePreset === 'custom' && (
+                    <option value="custom">Custom ({values.customCron})</option>
+                  )}
+                </select>
+              </div>
+
+              {values.schedulePreset === 'daily' && (
+                <div>
+                  <label
+                    htmlFor="source-daily-hour"
+                    className="block text-xs font-medium text-ink-900 mb-1.5"
+                  >
+                    Daily run time (UTC)
+                  </label>
+                  <select
+                    id="source-daily-hour"
+                    value={values.dailyHour}
+                    disabled={isSubmitting}
+                    onChange={(e) => updateField('dailyHour', e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 font-mono focus:outline-none focus:border-sage-600"
+                  >
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <option key={h} value={String(h)}>
+                        {String(h).padStart(2, '0')}:00
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Basic CSV Parsing Options */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label
+                  htmlFor="csv-delimiter"
+                  className="block text-xs font-medium text-ink-900 mb-1.5"
+                >
+                  CSV delimiter
+                </label>
+                <select
+                  id="csv-delimiter"
+                  value={values.delimiter}
+                  disabled={isSubmitting}
+                  onChange={(e) =>
+                    updateField('delimiter', e.target.value as CsvDelimiter)
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600"
+                >
+                  <option value="auto">Auto-detect</option>
+                  <option value=",">Comma (,)</option>
+                  <option value=";">Semicolon (;)</option>
+                  <option value={'\t'}>Tab (\t)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="csv-encoding"
+                  className="block text-xs font-medium text-ink-900 mb-1.5"
+                >
+                  Encoding
+                </label>
+                <select
+                  id="csv-encoding"
+                  value={values.encoding}
+                  disabled={isSubmitting}
+                  onChange={(e) =>
+                    updateField('encoding', e.target.value as CsvEncoding)
+                  }
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600"
+                >
+                  <option value="utf-8">UTF-8</option>
+                  <option value="latin1">Latin-1 (ISO-8859-1)</option>
+                  <option value="win1252">Windows-1252</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="csv-skip-rows"
+                  className="block text-xs font-medium text-ink-900 mb-1.5"
+                >
+                  Skip rows
+                </label>
+                <input
+                  id="csv-skip-rows"
+                  type="text"
+                  inputMode="numeric"
+                  value={values.skipRows}
+                  disabled={isSubmitting}
+                  onChange={(e) => updateField('skipRows', e.target.value)}
+                  onBlur={() => handleBlur('skipRows')}
+                  aria-invalid={Boolean(errors.skipRows)}
+                  className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
+                    errors.skipRows
+                      ? 'border-red-400 focus:border-red-500'
+                      : 'border-line focus:border-sage-600'
+                  }`}
+                />
+                {errors.skipRows && (
+                  <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{errors.skipRows}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
 
           {isEditMode && (
             <label className="flex items-center gap-2.5 text-xs text-ink-700 cursor-pointer select-none">

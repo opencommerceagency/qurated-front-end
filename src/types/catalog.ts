@@ -4,7 +4,6 @@ export type ScreenId =
   | 'dossier'
   | 'library'
   | 'history'
-  | 'templates'
   | 'settings';
 
 export interface AttributeField {
@@ -49,13 +48,6 @@ export interface EnrichmentRun {
   sourcesCount: number;
   resultSummary: string;
   status: 'Completed' | 'Running';
-}
-
-export interface TemplateFieldSpec {
-  key: string;
-  label: string;
-  type: 'Text' | 'Taxonomy' | 'Specification' | 'Numeric';
-  required: boolean;
 }
 
 export interface UserPreferences {

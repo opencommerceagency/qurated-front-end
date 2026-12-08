@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
+import { Toast, ToastItem } from '../components/Toast';
 import { useWorkspace } from '../context/useWorkspace';
 import { useIngestionSources } from '../hooks/useIngestionSources';
 import {
@@ -69,10 +70,13 @@ function formatExactFetchTime(iso?: string | null): string {
 function formatScheduleFrequency(cron?: string | null): string {
   if (!cron || !cron.trim()) return 'Manual only';
   const c = cron.trim();
-  if (c === '0 4 * * *') return 'Daily at 04:00';
   if (c === '0 */6 * * *') return 'Every 6 hours';
   if (c === '0 * * * *') return 'Every hour';
   if (c === '*/15 * * * *') return 'Every 15 mins';
+  const dailyMatch = /^0\s+(\d{1,2})\s+\*\s+\*\s+\*$/.exec(c);
+  if (dailyMatch) {
+    return `Daily at ${dailyMatch[1].padStart(2, '0')}:00`;
+  }
   return `Cron: ${c}`;
 }
 
@@ -235,6 +239,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
+  const [toast, setToast] = useState<ToastItem | null>(null);
 
   const {
     tab,
@@ -365,7 +370,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <div className="text-ink-600 text-[11px]">
               {tab === 'archived'
                 ? 'Archived sources are excluded from scheduled and manual syncs until restored.'
-                : 'CSV files only (.csv) — fetched from FTP/SFTP or HTTPS endpoints via the Qurated B1 API.'}
+                : 'CSV files only (.csv) — fetched from SFTP or HTTPS endpoints via the Qurated B1 API.'}
             </div>
           </div>
         </div>
@@ -469,7 +474,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             </h3>
             <p className="mt-1 text-xs text-ink-600 max-w-md mx-auto">
               {tab === 'active'
-                ? 'Connect an FTP/SFTP server or HTTPS endpoint serving a .csv file (CSV files only).'
+                ? 'Connect an SFTP server or HTTPS endpoint serving a .csv file (CSV files only).'
                 : 'Sources moved to the archive appear here and can be restored anytime.'}
             </p>
             {tab === 'active' && !query && (
@@ -719,13 +724,26 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
           setEditingSource(null);
         }}
         onSaved={async (saved, triggerSync) => {
+          const wasEdit = Boolean(editingSource);
           handleTabChange('active');
           await refreshSourcesForTab('active');
+          setToast({
+            id: `${saved.id}-${Date.now()}`,
+            variant: 'success',
+            title: wasEdit
+              ? `Source "${saved.name}" updated`
+              : `Source "${saved.name}" saved`,
+            description: triggerSync
+              ? 'Manual CSV fetch started.'
+              : 'Ready in Active sources.',
+          });
           if (triggerSync) {
             void handleSyncSource(saved);
           }
         }}
       />
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 };

@@ -4,7 +4,6 @@ import {
   ProductRecord,
   SourceDocument,
   EnrichmentRun,
-  TemplateFieldSpec,
   UserPreferences,
 } from '../types/catalog';
 
@@ -21,9 +20,6 @@ export interface WorkspaceContextValue {
   toggleArchiveSource: (sourceId: string) => void;
   runs: EnrichmentRun[];
   triggerSampleRun: () => void;
-  templateFields: TemplateFieldSpec[];
-  selectedTemplateId: string | null;
-  setSelectedTemplateId: (id: string | null) => void;
   preferences: UserPreferences;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
 }
