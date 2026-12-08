@@ -94,7 +94,7 @@ export interface CreateIngestionSourceInput {
   default_model_id?: string;
   connection_config: SourceConnectionConfig;
   dialect_config?: Record<string, unknown>;
-  schedule_cron?: string;
+  schedule_cron?: string | null;
 }
 
 export interface UpdateIngestionSourceInput {

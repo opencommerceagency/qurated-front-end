@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
+import { Toast, ToastItem } from '../components/Toast';
 import { useWorkspace } from '../context/useWorkspace';
 import { useIngestionSources } from '../hooks/useIngestionSources';
 import {
@@ -69,10 +70,13 @@ function formatExactFetchTime(iso?: string | null): string {
 function formatScheduleFrequency(cron?: string | null): string {
   if (!cron || !cron.trim()) return 'Manual only';
   const c = cron.trim();
-  if (c === '0 4 * * *') return 'Daily at 04:00';
   if (c === '0 */6 * * *') return 'Every 6 hours';
   if (c === '0 * * * *') return 'Every hour';
   if (c === '*/15 * * * *') return 'Every 15 mins';
+  const dailyMatch = /^0\s+(\d{1,2})\s+\*\s+\*\s+\*$/.exec(c);
+  if (dailyMatch) {
+    return `Daily at ${dailyMatch[1].padStart(2, '0')}:00`;
+  }
   return `Cron: ${c}`;
 }
 
@@ -235,6 +239,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
+  const [toast, setToast] = useState<ToastItem | null>(null);
 
   const {
     tab,
@@ -719,13 +724,26 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
           setEditingSource(null);
         }}
         onSaved={async (saved, triggerSync) => {
+          const wasEdit = Boolean(editingSource);
           handleTabChange('active');
           await refreshSourcesForTab('active');
+          setToast({
+            id: `${saved.id}-${Date.now()}`,
+            variant: 'success',
+            title: wasEdit
+              ? `Source "${saved.name}" updated`
+              : `Source "${saved.name}" saved`,
+            description: triggerSync
+              ? 'Manual CSV fetch started.'
+              : 'Ready in Active sources.',
+          });
           if (triggerSync) {
             void handleSyncSource(saved);
           }
         }}
       />
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 };
