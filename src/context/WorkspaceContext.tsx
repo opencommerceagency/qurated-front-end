@@ -8,7 +8,6 @@ import {
   UserPreferences,
 } from '../types/catalog';
 import {
-  DEFAULT_MERCHANT_ID,
   DUMMY_SNAPSHOT,
   checkBackendHealth,
 } from '../services/api';
@@ -30,7 +29,6 @@ function loadInitialPreferences(): UserPreferences {
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [activeScreen, setActiveScreen] = useState<ScreenId>('review');
   const [isConnected, setIsConnected] = useState(false);
-  const [merchantId, setMerchantId] = useState<string>(DEFAULT_MERCHANT_ID);
   const [products, setProducts] = useState<ProductRecord[]>(DUMMY_SNAPSHOT.products);
   const [activeProductIndex, setActiveProductIndex] = useState(0);
   const [sources, setSources] = useState<SourceDocument[]>(DUMMY_SNAPSHOT.sources);
@@ -138,8 +136,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         activeScreen,
         setActiveScreen,
         isConnected,
-        merchantId,
-        setMerchantId,
         products,
         activeProductIndex,
         setActiveProductIndex,

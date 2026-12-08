@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Archive,
   HardDrive,
@@ -19,17 +19,13 @@ import {
 import { PageHeader, Card } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
 import { useWorkspace } from '../context/useWorkspace';
+import { useIngestionSources } from '../hooks/useIngestionSources';
 import {
   IngestionRun,
   IngestionSource,
   formatFetchError,
-  getSourceRuns,
-  listIngestionSources,
-  triggerAndPollSync,
-  updateIngestionSource,
 } from '../services/api';
 
-type LibraryTab = 'active' | 'archived';
 type BadgeKind = 'NEVER_RUN' | 'FETCHING' | 'SUCCESS' | 'WARNING' | 'FAILED';
 
 interface SourceLibraryPageProps {
@@ -98,13 +94,12 @@ function getTargetAndResolvedFile(source: IngestionSource): {
   const target =
     url ||
     (host
-      ? `${source.protocol || 'FTP'}://${host}${port ? `:${port}` : ''}${
-          remotePath
-            ? remotePath.startsWith('/')
-              ? remotePath
-              : `/${remotePath}`
-            : ''
-        }`
+      ? `${source.protocol || 'FTP'}://${host}${port ? `:${port}` : ''}${remotePath
+        ? remotePath.startsWith('/')
+          ? remotePath
+          : `/${remotePath}`
+        : ''
+      }`
       : remotePath || 'No target configured');
 
   const ext = source as IngestionSource & {
@@ -233,9 +228,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   onAddSourceClick,
   onEditSourceClick,
 }) => {
-  const { setActiveScreen, merchantId } = useWorkspace();
+  const { setActiveScreen } = useWorkspace();
 
-  const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
 
@@ -247,8 +241,6 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   const [activeRuns, setActiveRuns] = useState<Record<string, IngestionRun>>({});
   const [syncingIds, setSyncingIds] = useState<Record<string, boolean>>({});
   const [archivingIds, setArchivingIds] = useState<Record<string, boolean>>({});
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   const pollControllersRef = useRef<Record<string, AbortController>>({});
@@ -371,7 +363,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
               setActiveRuns((prev) => ({ ...prev, [src.id]: running }));
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     });
     return () => controller.abort();
@@ -384,9 +376,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
     if (!q) return currentList;
     return currentList.filter((s) => {
       const { target, resolvedFile } = getTargetAndResolvedFile(s);
-      return `${s.name} ${s.protocol} ${s.type} ${target} ${resolvedFile ?? ''} ${
-        s.schedule_cron ?? ''
-      }`
+      return `${s.name} ${s.protocol} ${s.type} ${target} ${resolvedFile ?? ''} ${s.schedule_cron ?? ''
+        }`
         .toLowerCase()
         .includes(q);
     });
@@ -445,24 +436,6 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
     } finally {
       setSyncingIds((prev) => ({ ...prev, [source.id]: false }));
     }
-  };
-
-  const handleOpenAddSource = () => {
-    if (onAddSourceClick) {
-      onAddSourceClick();
-      return;
-    }
-    setEditingSource(null);
-    setIsAddModalOpen(true);
-  };
-
-  const handleOpenEditSource = (source: IngestionSource) => {
-    if (onEditSourceClick) {
-      onEditSourceClick(source);
-      return;
-    }
-    setIsAddModalOpen(false);
-    setEditingSource(source);
   };
 
   const handleToggleArchive = async (source: IngestionSource) => {
@@ -555,9 +528,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <div className="font-semibold text-ink-900">
               {isLoading
                 ? 'Loading sources...'
-                : `${currentList.length} ${
-                    tab === 'archived' ? 'archived sources' : 'active sources'
-                  }`}
+                : `${currentList.length} ${tab === 'archived' ? 'archived sources' : 'active sources'
+                }`}
             </div>
             <div className="text-ink-600 text-[11px]">
               {tab === 'archived'
@@ -586,11 +558,10 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <button
               type="button"
               onClick={() => handleTabChange('active')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${
-                tab === 'active'
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${tab === 'active'
                   ? 'bg-well border border-line text-ink-900'
                   : 'text-ink-600 hover:text-ink-900'
-              }`}
+                }`}
             >
               Active
               <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-well text-ink-600">
@@ -600,11 +571,10 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             <button
               type="button"
               onClick={() => handleTabChange('archived')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${
-                tab === 'archived'
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition-colors ${tab === 'archived'
                   ? 'bg-well border border-line text-ink-900'
                   : 'text-ink-600 hover:text-ink-900'
-              }`}
+                }`}
             >
               Archived
               <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-sage-100 text-sage-700">
@@ -792,13 +762,12 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           )}
 
                           <span
-                            className={`text-[11px] ${
-                              status.kind === 'FAILED'
+                            className={`text-[11px] ${status.kind === 'FAILED'
                                 ? 'text-red-700'
                                 : status.kind === 'WARNING'
                                   ? 'text-amber-800'
                                   : 'text-ink-400'
-                            }`}
+                              }`}
                           >
                             {status.subtext}
                           </span>
