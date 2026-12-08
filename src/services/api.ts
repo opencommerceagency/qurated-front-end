@@ -2,7 +2,6 @@ import {
   ProductRecord,
   SourceDocument,
   EnrichmentRun,
-  TemplateFieldSpec,
   UserPreferences,
 } from '../types/catalog';
 
@@ -155,7 +154,6 @@ export interface WorkspaceSnapshot {
   products: ProductRecord[];
   sources: SourceDocument[];
   runs: EnrichmentRun[];
-  templateFields: TemplateFieldSpec[];
   preferences: UserPreferences;
 }
 
@@ -791,17 +789,6 @@ export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
       resultSummary: '5 PDFs staged · 5 catalog records ready',
       status: 'Completed',
     },
-  ],
-  templateFields: [
-    { key: 'product_title', label: 'Product title', type: 'Text', required: true },
-    { key: 'category_path', label: 'Category', type: 'Taxonomy', required: true },
-    { key: 'material_grade', label: 'Material / grade', type: 'Specification', required: true },
-    { key: 'norm_standard', label: 'Standard', type: 'Specification', required: true },
-    { key: 'thread_diameter', label: 'Nominal diameter', type: 'Numeric', required: true },
-    { key: 'nominal_length', label: 'Nominal length', type: 'Numeric', required: true },
-    { key: 'thread_pitch', label: 'Thread pitch', type: 'Numeric', required: true },
-    { key: 'head_height', label: 'Head height (k)', type: 'Numeric', required: true },
-    { key: 'drive_type', label: 'Drive / wrench size', type: 'Specification', required: true },
   ],
   preferences: {
     displayName: 'Mila van Dijk',

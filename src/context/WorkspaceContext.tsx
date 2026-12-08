@@ -4,7 +4,6 @@ import {
   ProductRecord,
   SourceDocument,
   EnrichmentRun,
-  TemplateFieldSpec,
   UserPreferences,
 } from '../types/catalog';
 import {
@@ -33,10 +32,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activeProductIndex, setActiveProductIndex] = useState(0);
   const [sources, setSources] = useState<SourceDocument[]>(DUMMY_SNAPSHOT.sources);
   const [runs, setRuns] = useState<EnrichmentRun[]>(DUMMY_SNAPSHOT.runs);
-  const [templateFields] = useState<TemplateFieldSpec[]>(
-    DUMMY_SNAPSHOT.templateFields
-  );
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences>(loadInitialPreferences);
 
   useEffect(() => {
@@ -145,9 +140,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         toggleArchiveSource,
         runs,
         triggerSampleRun,
-        templateFields,
-        selectedTemplateId,
-        setSelectedTemplateId,
         preferences,
         updatePreferences,
       }}
