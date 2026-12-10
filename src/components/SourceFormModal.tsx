@@ -503,7 +503,7 @@ const SecretInput: React.FC<SecretInputProps> = ({
           onBlur={onBlur}
           aria-invalid={Boolean(error)}
           className={`w-full pr-10 pl-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
-            error ? 'border-red-400 focus:border-red-500' : 'border-line focus:border-sage-600'
+            error ? 'border-danger-200 focus:border-danger-700' : 'border-line focus:border-sage-600'
           }`}
         />
         <button
@@ -516,7 +516,7 @@ const SecretInput: React.FC<SecretInputProps> = ({
         </button>
       </div>
       {error && (
-        <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+        <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
           <AlertCircle className="w-3 h-3 shrink-0" />
           <span>{error}</span>
         </p>
@@ -802,9 +802,9 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
           {serverError && (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex items-start gap-2"
+              className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-xs text-danger-700 flex items-start gap-2"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-danger-700" />
               <span>{serverError}</span>
             </div>
           )}
@@ -828,12 +828,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
               aria-invalid={Boolean(errors.name)}
               className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
                 errors.name
-                  ? 'border-red-400 focus:border-red-500'
+                  ? 'border-danger-200 focus:border-danger-700'
                   : 'border-line focus:border-sage-600'
               }`}
             />
             {errors.name && (
-              <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+              <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                 <AlertCircle className="w-3 h-3 shrink-0" />
                 <span>{errors.name}</span>
               </p>
@@ -918,12 +918,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                       aria-invalid={Boolean(errors.host)}
                       className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
                         errors.host
-                          ? 'border-red-400 focus:border-red-500'
+                          ? 'border-danger-200 focus:border-danger-700'
                           : 'border-line focus:border-sage-600'
                       }`}
                     />
                     {errors.host && (
-                      <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                         <AlertCircle className="w-3 h-3 shrink-0" />
                         <span>{errors.host}</span>
                       </p>
@@ -951,12 +951,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                       aria-invalid={Boolean(errors.port)}
                       className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
                         errors.port
-                          ? 'border-red-400 focus:border-red-500'
+                          ? 'border-danger-200 focus:border-danger-700'
                           : 'border-line focus:border-sage-600'
                       }`}
                     />
                     {errors.port && (
-                      <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                         <AlertCircle className="w-3 h-3 shrink-0" />
                         <span>{errors.port}</span>
                       </p>
@@ -997,12 +997,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                     aria-invalid={Boolean(errors.ftpUser)}
                     className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
                       errors.ftpUser
-                        ? 'border-red-400 focus:border-red-500'
+                        ? 'border-danger-200 focus:border-danger-700'
                         : 'border-line focus:border-sage-600'
                     }`}
                   />
                   {errors.ftpUser && (
-                    <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                    <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3 shrink-0" />
                       <span>{errors.ftpUser}</span>
                     </p>
@@ -1041,12 +1041,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                   aria-invalid={Boolean(errors.remotePath)}
                   className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
                     errors.remotePath
-                      ? 'border-red-400 focus:border-red-500'
+                      ? 'border-danger-200 focus:border-danger-700'
                       : 'border-line focus:border-sage-600'
                   }`}
                 />
                 {errors.remotePath && (
-                  <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                  <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                     <AlertCircle className="w-3 h-3 shrink-0" />
                     <span>{errors.remotePath}</span>
                   </p>
@@ -1079,12 +1079,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                     aria-invalid={Boolean(errors.url)}
                     className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
                       errors.url
-                        ? 'border-red-400 focus:border-red-500'
+                        ? 'border-danger-200 focus:border-danger-700'
                         : 'border-line focus:border-sage-600'
                     }`}
                   />
                   {errors.url && (
-                    <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                    <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3 shrink-0" />
                       <span>{errors.url}</span>
                     </p>
@@ -1155,12 +1155,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                       aria-invalid={Boolean(errors.apiKeyHeader)}
                       className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
                         errors.apiKeyHeader
-                          ? 'border-red-400 focus:border-red-500'
+                          ? 'border-danger-200 focus:border-danger-700'
                           : 'border-line focus:border-sage-600'
                       }`}
                     />
                     {errors.apiKeyHeader && (
-                      <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                         <AlertCircle className="w-3 h-3 shrink-0" />
                         <span>{errors.apiKeyHeader}</span>
                       </p>
@@ -1214,12 +1214,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                       aria-invalid={Boolean(errors.apiUser)}
                       className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
                         errors.apiUser
-                          ? 'border-red-400 focus:border-red-500'
+                          ? 'border-danger-200 focus:border-danger-700'
                           : 'border-line focus:border-sage-600'
                       }`}
                     />
                     {errors.apiUser && (
-                      <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                         <AlertCircle className="w-3 h-3 shrink-0" />
                         <span>{errors.apiUser}</span>
                       </p>
@@ -1376,12 +1376,12 @@ export const SourceFormModal: React.FC<SourceFormModalProps> = ({
                   aria-invalid={Boolean(errors.skipRows)}
                   className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 font-mono focus:outline-none ${
                     errors.skipRows
-                      ? 'border-red-400 focus:border-red-500'
+                      ? 'border-danger-200 focus:border-danger-700'
                       : 'border-line focus:border-sage-600'
                   }`}
                 />
                 {errors.skipRows && (
-                  <p className="mt-1 text-[11px] text-red-700 flex items-center gap-1">
+                  <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
                     <AlertCircle className="w-3 h-3 shrink-0" />
                     <span>{errors.skipRows}</span>
                   </p>

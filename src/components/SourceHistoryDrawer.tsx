@@ -11,6 +11,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { StatusBadge } from './ui';
 import {
   IngestionRun,
   IngestionSource,
@@ -237,13 +238,13 @@ export const SourceHistoryDrawer: React.FC<SourceHistoryDrawerProps> = ({
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-800"
+              className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 flex items-center justify-between gap-3 text-xs text-danger-700"
             >
               <span>{error}</span>
               <button
                 type="button"
                 onClick={refreshRuns}
-                className="px-2.5 py-1 rounded-lg border border-red-300 bg-card font-medium text-red-700 hover:bg-red-100"
+                className="px-2.5 py-1 rounded-lg border border-danger-200 bg-card font-medium text-danger-700 hover:bg-well"
               >
                 Retry
               </button>
@@ -317,23 +318,23 @@ export const SourceHistoryDrawer: React.FC<SourceHistoryDrawerProps> = ({
 
                       <div className="flex items-center gap-2 shrink-0">
                         {isFetching && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium">
+                          <StatusBadge variant="info">
                             <Loader2 className="w-3 h-3 animate-spin" />
                             Fetching...
-                          </span>
+                          </StatusBadge>
                         )}
                         {!isFetching && !isWarning && !isFailed && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sage-100 text-sage-800 text-[11px] font-medium">
+                          <StatusBadge variant="success">
                             <Check className="w-3 h-3" />
                             Success
-                          </span>
+                          </StatusBadge>
                         )}
                         {isWarning && (
                           <button
                             type="button"
                             onClick={() => toggleRunDetails(run.id)}
                             aria-expanded={isExpanded}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-medium hover:bg-amber-200/70"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-400/40 bg-amber-100 text-amber-800 text-[11px] font-medium hover:opacity-90"
                           >
                             <AlertTriangle className="w-3 h-3" />
                             Warning
@@ -349,7 +350,7 @@ export const SourceHistoryDrawer: React.FC<SourceHistoryDrawerProps> = ({
                             type="button"
                             onClick={() => toggleRunDetails(run.id)}
                             aria-expanded={isExpanded}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-medium hover:bg-red-200/70"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-danger-200 bg-danger-50 text-danger-700 text-[11px] font-medium hover:opacity-90"
                           >
                             <XCircle className="w-3 h-3" />
                             Failed
@@ -367,16 +368,16 @@ export const SourceHistoryDrawer: React.FC<SourceHistoryDrawerProps> = ({
                       <div
                         className={`px-4 py-3 border-t text-xs space-y-2 ${
                           diagnostic.severity === 'FAILED'
-                            ? 'border-red-200 bg-red-50/70'
-                            : 'border-amber-300/60 bg-amber-100/40'
+                            ? 'border-danger-200 bg-danger-50'
+                            : 'border-amber-400/40 bg-amber-100/50'
                         }`}
                       >
                         <div>
                           <div
                             className={`font-semibold ${
                               diagnostic.severity === 'FAILED'
-                                ? 'text-red-900'
-                                : 'text-amber-900'
+                                ? 'text-danger-700'
+                                : 'text-amber-800'
                             }`}
                           >
                             {diagnostic.userTitle}
@@ -384,7 +385,7 @@ export const SourceHistoryDrawer: React.FC<SourceHistoryDrawerProps> = ({
                           <p
                             className={`mt-0.5 ${
                               diagnostic.severity === 'FAILED'
-                                ? 'text-red-800'
+                                ? 'text-danger-700'
                                 : 'text-amber-800'
                             }`}
                           >

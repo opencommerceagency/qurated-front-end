@@ -253,14 +253,14 @@ export const RunHistoryPage: React.FC = () => {
           </div>
 
           {ingestionError && (
-              <div className="px-6 py-3 bg-red-50 border-b border-red-200 flex items-center justify-between gap-3 text-xs text-red-800">
+              <div className="px-6 py-3 bg-danger-50 border-b border-danger-200 flex items-center justify-between gap-3 text-xs text-danger-700">
             <span>
               <strong>API unreachable:</strong> {ingestionError}
             </span>
                 <button
                     type="button"
                     onClick={() => loadLiveIngestionRuns()}
-                    className="px-2.5 py-1 rounded border border-red-300 bg-card font-medium text-red-700 hover:bg-red-100"
+                    className="px-2.5 py-1 rounded border border-danger-200 bg-card font-medium text-danger-700 hover:bg-well"
                 >
                   Retry
                 </button>
@@ -327,7 +327,7 @@ export const RunHistoryPage: React.FC = () => {
                           </td>
                           <td className="py-4 px-4 max-w-md">
                             {run.status === 'PROCESSING' && (
-                                <span className="text-blue-700">
+                                <span className="text-info-700">
                             Download & normalization in progress…
                           </span>
                             )}
@@ -343,12 +343,12 @@ export const RunHistoryPage: React.FC = () => {
                           </span>
                             )}
                             {run.status === 'FAILED' && (
-                                <div className="text-red-700">
+                                <div className="text-danger-700">
                                   <div className="font-medium">
                                     {mappedError?.title || 'Sync failed'}
                                   </div>
                                   {mappedError?.hint && (
-                                      <div className="text-[11px] text-red-600 mt-0.5">
+                                      <div className="text-[11px] opacity-90 mt-0.5">
                                         {mappedError.hint}
                                       </div>
                                   )}
@@ -357,7 +357,7 @@ export const RunHistoryPage: React.FC = () => {
                           </td>
                           <td className="py-4 px-6 text-right">
                             {run.status === 'PROCESSING' && (
-                                <StatusBadge variant="neutral">
+                                <StatusBadge variant="info">
                                   <Loader2 className="w-3 h-3 animate-spin" />
                                   Processing
                                 </StatusBadge>
@@ -375,11 +375,9 @@ export const RunHistoryPage: React.FC = () => {
                                 </StatusBadge>
                             )}
                             {run.status === 'FAILED' && (
-                                <StatusBadge variant="neutral">
-                            <span className="inline-flex items-center gap-1 text-red-700 font-medium">
-                              <XCircle className="w-3 h-3 text-red-600" />
-                              Failed
-                            </span>
+                                <StatusBadge variant="danger">
+                                  <XCircle className="w-3 h-3" />
+                                  Failed
                                 </StatusBadge>
                             )}
                           </td>
