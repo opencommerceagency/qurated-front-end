@@ -15,6 +15,9 @@ import {
   XCircle,
   Loader2,
   FileSpreadsheet,
+  ChevronDown,
+  ChevronRight,
+  Wrench,
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
@@ -25,6 +28,7 @@ import {
   IngestionRun,
   IngestionSource,
   formatFetchError,
+  getSourceDiagnostics,
 } from '../services/api';
 
 type BadgeKind = 'NEVER_RUN' | 'FETCHING' | 'SUCCESS' | 'WARNING' | 'FAILED';
@@ -237,6 +241,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
   const [query, setQuery] = useState('');
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [expandedDiagnosticId, setExpandedDiagnosticId] = useState<string | null>(null);
+  const [showTechDetailsMap, setShowTechDetailsMap] = useState<Record<string, boolean>>({});
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
 
@@ -259,8 +265,19 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
     handleSyncSource,
     handleToggleArchive,
   } = useIngestionSources({
-    onInspectSource: setSelectedSourceId,
+    onInspectSource: (sourceId) => {
+      setSelectedSourceId(sourceId);
+      setExpandedDiagnosticId(sourceId);
+    },
   });
+
+  const toggleDiagnosticDrawer = (sourceId: string) => {
+    setExpandedDiagnosticId((prev) => (prev === sourceId ? null : sourceId));
+  };
+
+  const toggleTechDetails = (sourceId: string) => {
+    setShowTechDetailsMap((prev) => ({ ...prev, [sourceId]: !prev[sourceId] }));
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -509,12 +526,17 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                   const { target, resolvedFile } = getTargetAndResolvedFile(item);
                   const compactTarget = formatCompactTarget(target);
                   const status = getSourceStatusInfo(item, activeRuns[item.id], nowTick);
+                  const diagnostic = getSourceDiagnostics(item, activeRuns[item.id]);
+                  const isDiagnosticOpen =
+                    Boolean(diagnostic) && expandedDiagnosticId === item.id;
+                  const showTechDetails = Boolean(showTechDetailsMap[item.id]);
                   const isPaused = item.status === 'PAUSED';
                   const isBusy =
                     status.kind === 'FETCHING' || Boolean(syncingIds[item.id]);
 
                   return (
-                    <tr key={item.id} className="hover:bg-well/40 transition-colors">
+                    <React.Fragment key={item.id}>
+                      <tr className="hover:bg-well/40 transition-colors">
                       <td className="py-3.5 px-4 lg:w-full lg:max-w-0">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
@@ -585,16 +607,26 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                             </span>
                           )}
                           {status.kind === 'WARNING' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleDiagnosticDrawer(item.id)}
+                              aria-expanded={isDiagnosticOpen}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-medium hover:bg-amber-200/70 transition-colors"
+                            >
                               <AlertTriangle className="w-3 h-3" />
                               Warning
-                            </span>
+                            </button>
                           )}
                           {status.kind === 'FAILED' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-medium">
+                            <button
+                              type="button"
+                              onClick={() => toggleDiagnosticDrawer(item.id)}
+                              aria-expanded={isDiagnosticOpen}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-medium hover:bg-red-200/70 transition-colors"
+                            >
                               <XCircle className="w-3 h-3" />
                               Failed
-                            </span>
+                            </button>
                           )}
 
                           {status.slowNote && (
@@ -614,6 +646,17 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           >
                             {status.subtext}
                           </span>
+
+                          {diagnostic && (
+                            <button
+                              type="button"
+                              onClick={() => toggleDiagnosticDrawer(item.id)}
+                              aria-expanded={isDiagnosticOpen}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-700 underline underline-offset-2 hover:text-ink-900"
+                            >
+                              {isDiagnosticOpen ? 'Hide Details' : 'View Details'}
+                            </button>
+                          )}
                         </div>
                       </td>
 
@@ -674,6 +717,99 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                         </div>
                       </td>
                     </tr>
+
+                    {isDiagnosticOpen && diagnostic && (
+                      <tr className="bg-well/40">
+                        <td colSpan={5} className="px-5 py-4">
+                          <div
+                            className={`rounded-xl border p-4 space-y-3 ${
+                              diagnostic.severity === 'FAILED'
+                                ? 'border-red-200 bg-red-50/70'
+                                : 'border-amber-300/60 bg-amber-100/40'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                {diagnostic.severity === 'FAILED' ? (
+                                  <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                                ) : (
+                                  <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
+                                )}
+                                <div className="space-y-1">
+                                  <div
+                                    className={`text-xs font-semibold ${
+                                      diagnostic.severity === 'FAILED'
+                                        ? 'text-red-900'
+                                        : 'text-amber-900'
+                                    }`}
+                                  >
+                                    {diagnostic.userTitle}
+                                  </div>
+                                  <p
+                                    className={`text-xs ${
+                                      diagnostic.severity === 'FAILED'
+                                        ? 'text-red-800'
+                                        : 'text-amber-800'
+                                    }`}
+                                  >
+                                    {diagnostic.suggestedFix}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {tab === 'active' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditSource(item)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 shrink-0"
+                                >
+                                  <Wrench className="w-3.5 h-3.5" />
+                                  Edit Source Settings
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="pt-2 border-t border-line/60">
+                              <button
+                                type="button"
+                                onClick={() => toggleTechDetails(item.id)}
+                                aria-expanded={showTechDetails}
+                                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-700 hover:text-ink-900"
+                              >
+                                {showTechDetails ? (
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                )}
+                                {showTechDetails
+                                  ? 'Hide Technical Details'
+                                  : 'Show Technical Details'}
+                              </button>
+
+                              {showTechDetails && (
+                                <div className="mt-2 rounded-lg border border-line bg-card p-3 font-mono text-[11px] text-ink-700 space-y-1">
+                                  {diagnostic.code && (
+                                    <div>
+                                      <span className="text-ink-400">Code:</span>{' '}
+                                      <span>{diagnostic.code}</span>
+                                    </div>
+                                  )}
+                                  <div className="break-all">
+                                    <span className="text-ink-400">Detail:</span>{' '}
+                                    <span>{diagnostic.technicalDetail}</span>
+                                  </div>
+                                  <div>
+                                    <span className="text-ink-400">Timestamp:</span>{' '}
+                                    <span>{formatExactFetchTime(diagnostic.timestamp)}</span>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>

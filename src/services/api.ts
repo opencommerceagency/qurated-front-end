@@ -82,6 +82,14 @@ export interface IngestionSource {
   last_run_status?: IngestionRunStatus | null;
   last_run_error?: string | null;
   last_run_finished_at?: string | null;
+  last_run_total_rows?: number | null;
+  last_run_valid_rows?: number | null;
+  last_run_failed_rows?: number | null;
+  last_resolved_file?: string | null;
+  user_title?: string | null;
+  suggested_fix?: string | null;
+  technical_detail?: string | null;
+  error_code?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -119,12 +127,27 @@ export interface IngestionRun {
   failed_rows?: number | null;
   error_message?: string | null;
   duration_seconds?: number | null;
+  resolved_filename?: string | null;
+  user_title?: string | null;
+  suggested_fix?: string | null;
+  technical_detail?: string | null;
+  error_code?: string | null;
 }
 
 export interface FriendlyFetchError {
   title: string;
   hint: string;
   raw?: string;
+  code?: string;
+}
+
+export interface SourceDiagnosticInfo {
+  severity: 'FAILED' | 'WARNING';
+  userTitle: string;
+  suggestedFix: string;
+  code?: string;
+  technicalDetail: string;
+  timestamp?: string | null;
 }
 
 export class SourceApiError extends Error {
@@ -280,96 +303,180 @@ export function hasMaskedSecretValue(config?: Record<string, unknown> | null): b
 export function formatFetchError(rawMessage?: string | null): FriendlyFetchError | null {
   if (!rawMessage) return null;
   const msg = rawMessage.toLowerCase();
+  const httpCodeMatch = /http error:\s*(\d{3})/i.exec(rawMessage);
+  const extractedCode = httpCodeMatch?.[1];
 
-  if (msg.includes('530') || msg.includes('login incorrect') || msg.includes('authentication')) {
+  if (
+    msg.includes('530') ||
+    msg.includes('login incorrect') ||
+    msg.includes('authentication') ||
+    msg.includes('http error: 401') ||
+    msg.includes('http error: 403')
+  ) {
     return {
-      title: 'Wrong username or password',
-      hint: 'Check your FTP login credentials in source settings and try again.',
+      title: 'Authentication failed.',
+      hint: "Check that your username, password, or API key is correct and hasn't expired.",
       raw: rawMessage,
+      code: extractedCode || (msg.includes('530') ? '530' : 'AUTH_ERROR'),
     };
   }
-  if (msg.includes('550') || msg.includes('no such file') || msg.includes('failed to open')) {
+  if (
+    msg.includes('550') ||
+    msg.includes('no such file') ||
+    msg.includes('failed to open') ||
+    msg.includes('http error: 404')
+  ) {
     return {
-      title: 'File not found on FTP server',
-      hint: 'Verify the remote file path (paths are case-sensitive, e.g. /exports/catalog.csv).',
+      title: 'No matching CSV file found.',
+      hint: 'No files matched your path or pattern (e.g., catalog_*.csv). Verify the folder path and filename pattern on the server.',
       raw: rawMessage,
+      code: extractedCode || (msg.includes('550') ? '550' : 'NOT_FOUND'),
     };
   }
-  if (msg.includes('enotfound') || msg.includes('eai_again')) {
+  if (
+    msg.includes('enotfound') ||
+    msg.includes('eai_again') ||
+    msg.includes('abort') ||
+    msg.includes('timeout') ||
+    msg.includes('etimedout')
+  ) {
     return {
-      title: 'Server not found',
-      hint: 'Check the URL or FTP hostname for spelling mistakes.',
+      title: 'Server not found or timed out.',
+      hint: 'Verify the hostname/URL is spelled correctly and that the server accepts external connections.',
       raw: rawMessage,
+      code: msg.includes('etimedout') || msg.includes('timeout') ? 'ETIMEDOUT' : 'ENOTFOUND',
     };
   }
   if (msg.includes('econnrefused') || msg.includes('econnreset')) {
     return {
-      title: 'Connection refused',
+      title: 'Connection refused.',
       hint: 'Verify the host and port, and ensure the supplier server accepts incoming connections.',
       raw: rawMessage,
-    };
-  }
-  if (msg.includes('abort') || msg.includes('timeout') || msg.includes('etimedout')) {
-    return {
-      title: 'Connection timed out',
-      hint: 'The supplier server took longer than 15 seconds to respond. Retry in a few moments.',
-      raw: rawMessage,
-    };
-  }
-  if (msg.includes('http error: 401') || msg.includes('http error: 403')) {
-    return {
-      title: 'Access denied by supplier URL',
-      hint: 'Confirm the URL includes any required query token and is publicly reachable.',
-      raw: rawMessage,
-    };
-  }
-  if (msg.includes('http error: 404')) {
-    return {
-      title: 'File not found at URL (404)',
-      hint: 'Check that the supplier URL points directly to an existing file.',
-      raw: rawMessage,
+      code: 'ECONNREFUSED',
     };
   }
   if (/http error: 5\d\d/.test(msg)) {
     return {
-      title: 'Supplier server unavailable',
+      title: 'Supplier server unavailable.',
       hint: 'The supplier server returned an internal error. Wait a few minutes and retry.',
       raw: rawMessage,
+      code: extractedCode || '5XX',
     };
   }
-  if (msg.includes('html page instead of a csv')) {
+  if (
+    msg.includes('html page instead of a csv') ||
+    msg.includes('invalid csv') ||
+    msg.includes('parse')
+  ) {
     return {
-      title: 'Link points to a web page instead of a CSV',
-      hint: 'Use a direct raw CSV download link rather than a web portal or login page URL.',
+      title: 'Invalid file format.',
+      hint: 'The downloaded file could not be read as a valid CSV. Check the file contents or delimiter settings.',
       raw: rawMessage,
+      code: 'PARSE_ERROR',
+    };
+  }
+  if (msg.includes('unchanged') || msg.includes('no new file')) {
+    return {
+      title: 'No new file found.',
+      hint: 'The latest matching file was already processed in a previous run.',
+      raw: rawMessage,
+      code: 'UNCHANGED_FILE',
     };
   }
   if (msg.includes('blocked for security')) {
     return {
-      title: 'Address blocked for security',
-      hint: 'Only public HTTP, HTTPS, or FTP addresses are allowed (localhost and private IPs are blocked).',
+      title: 'Address blocked for security.',
+      hint: 'Only public HTTPS or SFTP addresses are allowed (localhost and private IPs are blocked).',
       raw: rawMessage,
+      code: 'SSRF_BLOCKED',
     };
   }
   if (msg.includes('unable to determine transport protocol')) {
     return {
-      title: 'Incomplete connection configuration',
-      hint: 'Choose HTTP or FTP and supply a valid URL or FTP host.',
+      title: 'Incomplete connection configuration.',
+      hint: 'Choose SFTP or HTTPS and supply a valid URL or host details.',
       raw: rawMessage,
+      code: 'INVALID_CONFIG',
     };
   }
   if (msg.includes('server restart')) {
     return {
-      title: 'Sync was interrupted',
-      hint: 'The backend restarted mid-download. Click Retry Sync to download again.',
+      title: 'Sync was interrupted.',
+      hint: 'The backend restarted mid-download. Click Retry Fetch to download again.',
       raw: rawMessage,
+      code: 'INTERRUPTED',
     };
   }
 
   return {
-    title: 'Download failed',
-    hint: rawMessage,
+    title: 'Download failed.',
+    hint: 'Review your connection settings and try fetching again.',
     raw: rawMessage,
+    code: extractedCode,
+  };
+}
+
+export function getSourceDiagnostics(
+  source: IngestionSource,
+  activeRun?: IngestionRun | null
+): SourceDiagnosticInfo | null {
+  const isFailed = source.last_run_status === 'FAILED' || activeRun?.status === 'FAILED';
+  const failedRows = activeRun?.failed_rows ?? source.last_run_failed_rows ?? 0;
+  const totalRows = activeRun?.total_rows ?? source.last_run_total_rows;
+  const validRows = activeRun?.valid_rows ?? source.last_run_valid_rows;
+  const isWarning =
+    !isFailed &&
+    ((typeof failedRows === 'number' && failedRows > 0) || totalRows === 0);
+
+  if (!isFailed && !isWarning) {
+    return null;
+  }
+
+  const rawError = activeRun?.error_message ?? source.last_run_error;
+  const b1Title = activeRun?.user_title ?? source.user_title;
+  const b1Fix = activeRun?.suggested_fix ?? source.suggested_fix;
+  const b1Detail = activeRun?.technical_detail ?? source.technical_detail;
+  const b1Code = activeRun?.error_code ?? source.error_code;
+  const timestamp = activeRun?.finished_at ?? source.last_run_finished_at;
+
+  if (isFailed) {
+    const mapped = formatFetchError(rawError);
+    return {
+      severity: 'FAILED',
+      userTitle: b1Title || mapped?.title || 'Download failed.',
+      suggestedFix:
+        b1Fix || mapped?.hint || 'Review your connection settings and try fetching again.',
+      code: b1Code || mapped?.code,
+      technicalDetail: b1Detail || rawError || 'No additional error detail recorded.',
+      timestamp,
+    };
+  }
+
+  if (totalRows === 0) {
+    return {
+      severity: 'WARNING',
+      userTitle: b1Title || 'File contained 0 rows.',
+      suggestedFix:
+        b1Fix ||
+        "Connected successfully, but the CSV had no data rows. Check if the supplier's export finished generating.",
+      code: b1Code || 'EMPTY_FILE',
+      technicalDetail:
+        b1Detail || `Run completed with total_rows=0, valid_rows=${validRows ?? 0}.`,
+      timestamp,
+    };
+  }
+
+  return {
+    severity: 'WARNING',
+    userTitle: b1Title || 'Some CSV rows failed validation.',
+    suggestedFix:
+      b1Fix ||
+      `${validRows ?? 0} rows imported, ${failedRows} rows flagged. Check delimiter, encoding, or required SKU/price/EAN columns.`,
+    code: b1Code || 'PARTIAL_ROW_ERRORS',
+    technicalDetail:
+      b1Detail ||
+      `total_rows=${totalRows ?? 'unknown'}, valid_rows=${validRows ?? 0}, failed_rows=${failedRows}.`,
+    timestamp,
   };
 }
 
