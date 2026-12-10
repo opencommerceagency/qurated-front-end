@@ -9,6 +9,8 @@ export interface ToastItem {
   title: string;
   description?: string;
   durationMs?: number;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 interface ToastProps {
@@ -56,6 +58,18 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
         <div className="font-semibold">{toast.title}</div>
         {toast.description && (
           <div className="mt-0.5 text-[11px] opacity-90">{toast.description}</div>
+        )}
+        {toast.actionLabel && toast.onAction && (
+          <button
+            type="button"
+            onClick={() => {
+              toast.onAction?.();
+              onDismiss();
+            }}
+            className="mt-1.5 inline-flex items-center font-semibold underline underline-offset-2 hover:opacity-80"
+          >
+            {toast.actionLabel}
+          </button>
         )}
       </div>
       <button

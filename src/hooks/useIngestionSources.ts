@@ -17,11 +17,16 @@ function isAbortError(err: unknown): boolean {
   return (err as { name?: string } | null)?.name === 'AbortError';
 }
 
+export interface UseIngestionSourcesOptions {
+  onInspectSource?: (sourceId: string) => void;
+}
+
 /**
  * Owns all B1 data loading, manual sync polling and archive/restore logic for the
  * Source Library so the page component only has to render.
  */
-export function useIngestionSources() {
+export function useIngestionSources(options?: UseIngestionSourcesOptions) {
+  const onInspectSource = options?.onInspectSource;
   const [tab, setTab] = useState<LibraryTab>('active');
   const [activeSources, setActiveSources] = useState<IngestionSource[]>([]);
   const [archivedSources, setArchivedSources] = useState<IngestionSource[]>([]);
@@ -229,6 +234,8 @@ export function useIngestionSources() {
               variant: 'error',
               title: `Fetch failed for ${source.name}`,
               description: mapped?.title || finalRun.error_message || 'Check source settings.',
+              actionLabel: onInspectSource ? 'View details' : undefined,
+              onAction: onInspectSource ? () => onInspectSource(source.id) : undefined,
             });
           }
         } else {
@@ -242,19 +249,23 @@ export function useIngestionSources() {
         const message =
           err instanceof Error ? err.message : `Failed to sync "${source.name}".`;
         setApiError(message);
+        const isTimeout =
+          err instanceof SourceApiError && err.code === 'SYNC_POLL_TIMEOUT';
         showToast({
-          variant: err instanceof SourceApiError && err.code === 'SYNC_POLL_TIMEOUT' ? 'warning' : 'error',
-          title:
-            err instanceof SourceApiError && err.code === 'SYNC_POLL_TIMEOUT'
-              ? `Fetch still running for ${source.name}`
-              : `Fetch failed for ${source.name}`,
+          variant: isTimeout ? 'warning' : 'error',
+          title: isTimeout
+            ? `Fetch still running for ${source.name}`
+            : `Fetch failed for ${source.name}`,
           description: message,
+          actionLabel: !isTimeout && onInspectSource ? 'View details' : undefined,
+          onAction:
+            !isTimeout && onInspectSource ? () => onInspectSource(source.id) : undefined,
         });
       } finally {
         setSyncingIds((prev) => ({ ...prev, [source.id]: false }));
       }
     },
-    [syncingIds, tab, refreshSourcesForTab, clearActiveRun, showToast]
+    [syncingIds, tab, refreshSourcesForTab, clearActiveRun, showToast, onInspectSource]
   );
 
   const handleToggleArchive = useCallback(

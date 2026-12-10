@@ -34,12 +34,12 @@ interface SourceLibraryPageProps {
   onEditSourceClick?: (source: IngestionSource) => void;
 }
 
-function formatRelativeFetchTime(iso?: string | null): string {
+function formatRelativeFetchTime(iso?: string | null, nowMs: number = Date.now()): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
 
-  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  const diffSec = Math.max(0, Math.floor((nowMs - date.getTime()) / 1000));
   if (diffSec < 10) return 'Just now';
   if (diffSec < 60) return `${diffSec} secs ago`;
 
@@ -225,7 +225,7 @@ function getSourceStatusInfo(
   return {
     kind: 'SUCCESS',
     label: 'Success',
-    subtext: `Last synced ${formatRelativeFetchTime(source.last_run_finished_at)}`,
+    subtext: `Last synced ${formatRelativeFetchTime(source.last_run_finished_at, nowMs)}`,
   };
 }
 
@@ -258,7 +258,9 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
     refreshSourcesForTab,
     handleSyncSource,
     handleToggleArchive,
-  } = useIngestionSources();
+  } = useIngestionSources({
+    onInspectSource: setSelectedSourceId,
+  });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -558,7 +560,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           className="inline-flex items-center gap-1.5 cursor-help"
                         >
                           <Calendar className="w-3.5 h-3.5 text-ink-400" />
-                          {formatRelativeFetchTime(item.last_run_finished_at)}
+                          {formatRelativeFetchTime(item.last_run_finished_at, nowTick)}
                         </span>
                       </td>
 
@@ -686,15 +688,23 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
       </Card>
 
       {selectedSource && (
-        <Card className="p-4 mb-5 flex items-center justify-between text-xs">
-          <div>
-            <strong className="text-ink-900">{selectedSource.name}</strong> ({selectedSource.protocol}) —{' '}
-            <span className="font-mono">{getTargetAndResolvedFile(selectedSource).target}</span>
+        <Card className="p-4 mb-5 flex items-start justify-between gap-4 text-xs">
+          <div className="space-y-1">
+            <div>
+              <strong className="text-ink-900">{selectedSource.name}</strong> ({selectedSource.protocol}) —{' '}
+              <span className="font-mono">{getTargetAndResolvedFile(selectedSource).target}</span>
+            </div>
+            {selectedSource.last_run_status === 'FAILED' && selectedSource.last_run_error && (
+              <div className="text-[11px] text-red-700">
+                <strong>{formatFetchError(selectedSource.last_run_error)?.title}:</strong>{' '}
+                {formatFetchError(selectedSource.last_run_error)?.hint}
+              </div>
+            )}
           </div>
           <button
             type="button"
             onClick={() => setSelectedSourceId(null)}
-            className="text-ink-400 hover:text-ink-900"
+            className="text-ink-400 hover:text-ink-900 shrink-0"
           >
             Dismiss
           </button>
