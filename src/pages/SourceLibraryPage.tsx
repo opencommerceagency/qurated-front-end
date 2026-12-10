@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
-import { Toast, ToastItem } from '../components/Toast';
+import { Toast } from '../components/Toast';
 import { useWorkspace } from '../context/useWorkspace';
 import { useIngestionSources } from '../hooks/useIngestionSources';
 import {
@@ -239,7 +239,6 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
-  const [toast, setToast] = useState<ToastItem | null>(null);
 
   const {
     tab,
@@ -251,7 +250,10 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
     activeRuns,
     syncingIds,
     archivingIds,
+    toast,
     nowTick,
+    showToast,
+    dismissToast,
     handleTabChange,
     refreshSourcesForTab,
     handleSyncSource,
@@ -615,17 +617,24 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
 
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex flex-nowrap items-center gap-1.5">
-                          {tab === 'active' && (
-                            <button
-                              type="button"
-                              disabled={isBusy || isPaused}
-                              onClick={() => handleSyncSource(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 disabled:opacity-45"
-                            >
+                          <button
+                            type="button"
+                            disabled={tab === 'archived' || isBusy || isPaused}
+                            onClick={() => handleSyncSource(item)}
+                            aria-label={`Fetch ${item.name} now`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 disabled:opacity-45"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
                               <Play className="w-3 h-3" />
-                              {status.kind === 'FAILED' ? 'Retry Sync' : 'Sync Now'}
-                            </button>
-                          )}
+                            )}
+                            {isBusy
+                              ? 'Fetching...'
+                              : status.kind === 'FAILED'
+                                ? 'Retry Fetch'
+                                : 'Fetch Now'}
+                          </button>
 
                           {tab === 'active' && (
                             <button
@@ -727,8 +736,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
           const wasEdit = Boolean(editingSource);
           handleTabChange('active');
           await refreshSourcesForTab('active');
-          setToast({
-            id: `${saved.id}-${Date.now()}`,
+          showToast({
             variant: 'success',
             title: wasEdit
               ? `Source "${saved.name}" updated`
@@ -743,7 +751,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
         }}
       />
 
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
 };

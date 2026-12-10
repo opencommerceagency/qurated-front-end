@@ -504,7 +504,8 @@ export async function getSourceRuns(
 export async function triggerAndPollSync(
   sourceId: string,
   onUpdate?: (run: IngestionRun) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onConflict?: () => void
 ): Promise<IngestionRun | null> {
   const headers = buildSourceHeaders(true);
   const syncRes = await fetchWithTimeout(`${API_BASE_URL}/sources/${sourceId}/sync`, {
@@ -519,6 +520,7 @@ export async function triggerAndPollSync(
     const body = await syncRes.json();
     runId = body.run_id;
   } else if (syncRes.status === 409) {
+    onConflict?.();
     const runs = await getSourceRuns(sourceId, signal);
     runId = runs.find((r) => r.status === 'PROCESSING')?.id;
     if (!runId) return null;

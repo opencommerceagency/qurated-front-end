@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ToastItem } from '../components/Toast';
 import {
   IngestionRun,
   IngestionSource,
+  SourceApiError,
+  formatFetchError,
   getSourceRuns,
   listIngestionSources,
   triggerAndPollSync,
@@ -28,7 +31,16 @@ export function useIngestionSources() {
   const [activeRuns, setActiveRuns] = useState<Record<string, IngestionRun>>({});
   const [syncingIds, setSyncingIds] = useState<Record<string, boolean>>({});
   const [archivingIds, setArchivingIds] = useState<Record<string, boolean>>({});
+  const [toast, setToast] = useState<ToastItem | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  const showToast = useCallback((next: Omit<ToastItem, 'id'>) => {
+    setToast({ ...next, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
 
   const pollControllersRef = useRef<Record<string, AbortController>>({});
   const checkedProcessingRunsRef = useRef<Set<string>>(new Set());
@@ -150,7 +162,9 @@ export function useIngestionSources() {
 
   const handleSyncSource = useCallback(
     async (source: IngestionSource) => {
-      if (syncingIds[source.id] || source.status === 'PAUSED') return;
+      if (syncingIds[source.id] || source.status === 'PAUSED' || source.status === 'ARCHIVED') {
+        return;
+      }
 
       pollControllersRef.current[source.id]?.abort();
       const controller = new AbortController();
@@ -174,25 +188,73 @@ export function useIngestionSources() {
           (run) => {
             setActiveRuns((prev) => ({ ...prev, [source.id]: run }));
           },
-          controller.signal
+          controller.signal,
+          () => {
+            showToast({
+              variant: 'info',
+              title: 'Fetch already in progress',
+              description: `Attached to active fetch for "${source.name}".`,
+            });
+          }
         );
+
         if (finalRun) {
           setActiveRuns((prev) => ({ ...prev, [source.id]: finalRun }));
+          if (finalRun.status === 'COMPLETED') {
+            const failed = finalRun.failed_rows ?? 0;
+            const total = finalRun.total_rows;
+            const valid = finalRun.valid_rows ?? 0;
+            if (failed > 0 || total === 0) {
+              showToast({
+                variant: 'warning',
+                title: `Fetch completed with warnings for ${source.name}`,
+                description:
+                  total === 0
+                    ? 'Completed with 0 rows returned.'
+                    : `${valid} rows imported, ${failed} rows flagged.`,
+              });
+            } else {
+              showToast({
+                variant: 'success',
+                title: `Fetch completed for ${source.name}`,
+                description:
+                  typeof total === 'number'
+                    ? `${valid} rows imported cleanly.`
+                    : 'CSV downloaded and normalized.',
+              });
+            }
+          } else if (finalRun.status === 'FAILED') {
+            const mapped = formatFetchError(finalRun.error_message);
+            showToast({
+              variant: 'error',
+              title: `Fetch failed for ${source.name}`,
+              description: mapped?.title || finalRun.error_message || 'Check source settings.',
+            });
+          }
         } else {
           clearActiveRun(source.id);
         }
+
         await refreshSourcesForTab(tab);
       } catch (err) {
         clearActiveRun(source.id);
         if (isAbortError(err)) return;
-        setApiError(
-          err instanceof Error ? err.message : `Failed to sync "${source.name}".`
-        );
+        const message =
+          err instanceof Error ? err.message : `Failed to sync "${source.name}".`;
+        setApiError(message);
+        showToast({
+          variant: err instanceof SourceApiError && err.code === 'SYNC_POLL_TIMEOUT' ? 'warning' : 'error',
+          title:
+            err instanceof SourceApiError && err.code === 'SYNC_POLL_TIMEOUT'
+              ? `Fetch still running for ${source.name}`
+              : `Fetch failed for ${source.name}`,
+          description: message,
+        });
       } finally {
         setSyncingIds((prev) => ({ ...prev, [source.id]: false }));
       }
     },
-    [syncingIds, tab, refreshSourcesForTab, clearActiveRun]
+    [syncingIds, tab, refreshSourcesForTab, clearActiveRun, showToast]
   );
 
   const handleToggleArchive = useCallback(
@@ -228,7 +290,10 @@ export function useIngestionSources() {
     activeRuns,
     syncingIds,
     archivingIds,
+    toast,
     nowTick,
+    showToast,
+    dismissToast,
     handleTabChange,
     refreshSourcesForTab,
     handleSyncSource,
