@@ -127,6 +127,7 @@ export interface IngestionRun {
   failed_rows?: number | null;
   error_message?: string | null;
   duration_seconds?: number | null;
+  trigger_type?: 'MANUAL' | 'SCHEDULED' | string | null;
   resolved_filename?: string | null;
   user_title?: string | null;
   suggested_fix?: string | null;
@@ -416,68 +417,107 @@ export function formatFetchError(rawMessage?: string | null): FriendlyFetchError
   };
 }
 
-export function getSourceDiagnostics(
-  source: IngestionSource,
-  activeRun?: IngestionRun | null
-): SourceDiagnosticInfo | null {
-  const isFailed = source.last_run_status === 'FAILED' || activeRun?.status === 'FAILED';
-  const failedRows = activeRun?.failed_rows ?? source.last_run_failed_rows ?? 0;
-  const totalRows = activeRun?.total_rows ?? source.last_run_total_rows;
-  const validRows = activeRun?.valid_rows ?? source.last_run_valid_rows;
+interface DiagnosticFieldsInput {
+  isFailed: boolean;
+  totalRows?: number | null;
+  validRows?: number | null;
+  failedRows?: number | null;
+  rawError?: string | null;
+  userTitle?: string | null;
+  suggestedFix?: string | null;
+  technicalDetail?: string | null;
+  errorCode?: string | null;
+  timestamp?: string | null;
+}
+
+function buildDiagnosticInfo(input: DiagnosticFieldsInput): SourceDiagnosticInfo | null {
+  const failedRows = input.failedRows ?? 0;
+  const totalRows = input.totalRows;
+  const validRows = input.validRows;
   const isWarning =
-    !isFailed &&
+    !input.isFailed &&
     ((typeof failedRows === 'number' && failedRows > 0) || totalRows === 0);
 
-  if (!isFailed && !isWarning) {
+  if (!input.isFailed && !isWarning) {
     return null;
   }
 
-  const rawError = activeRun?.error_message ?? source.last_run_error;
-  const b1Title = activeRun?.user_title ?? source.user_title;
-  const b1Fix = activeRun?.suggested_fix ?? source.suggested_fix;
-  const b1Detail = activeRun?.technical_detail ?? source.technical_detail;
-  const b1Code = activeRun?.error_code ?? source.error_code;
-  const timestamp = activeRun?.finished_at ?? source.last_run_finished_at;
-
-  if (isFailed) {
-    const mapped = formatFetchError(rawError);
+  if (input.isFailed) {
+    const mapped = formatFetchError(input.rawError);
     return {
       severity: 'FAILED',
-      userTitle: b1Title || mapped?.title || 'Download failed.',
+      userTitle: input.userTitle || mapped?.title || 'Download failed.',
       suggestedFix:
-        b1Fix || mapped?.hint || 'Review your connection settings and try fetching again.',
-      code: b1Code || mapped?.code,
-      technicalDetail: b1Detail || rawError || 'No additional error detail recorded.',
-      timestamp,
+        input.suggestedFix ||
+        mapped?.hint ||
+        'Review your connection settings and try fetching again.',
+      code: input.errorCode || mapped?.code,
+      technicalDetail:
+        input.technicalDetail || input.rawError || 'No additional error detail recorded.',
+      timestamp: input.timestamp,
     };
   }
 
   if (totalRows === 0) {
     return {
       severity: 'WARNING',
-      userTitle: b1Title || 'File contained 0 rows.',
+      userTitle: input.userTitle || 'File contained 0 rows.',
       suggestedFix:
-        b1Fix ||
+        input.suggestedFix ||
         "Connected successfully, but the CSV had no data rows. Check if the supplier's export finished generating.",
-      code: b1Code || 'EMPTY_FILE',
+      code: input.errorCode || 'EMPTY_FILE',
       technicalDetail:
-        b1Detail || `Run completed with total_rows=0, valid_rows=${validRows ?? 0}.`,
-      timestamp,
+        input.technicalDetail ||
+        `Run completed with total_rows=0, valid_rows=${validRows ?? 0}.`,
+      timestamp: input.timestamp,
     };
   }
 
   return {
     severity: 'WARNING',
-    userTitle: b1Title || 'Some CSV rows failed validation.',
+    userTitle: input.userTitle || 'Some CSV rows failed validation.',
     suggestedFix:
-      b1Fix ||
+      input.suggestedFix ||
       `${validRows ?? 0} rows imported, ${failedRows} rows flagged. Check delimiter, encoding, or required SKU/price/EAN columns.`,
-    code: b1Code || 'PARTIAL_ROW_ERRORS',
+    code: input.errorCode || 'PARTIAL_ROW_ERRORS',
     technicalDetail:
-      b1Detail ||
+      input.technicalDetail ||
       `total_rows=${totalRows ?? 'unknown'}, valid_rows=${validRows ?? 0}, failed_rows=${failedRows}.`,
-    timestamp,
+    timestamp: input.timestamp,
   };
+}
+
+export function getSourceDiagnostics(
+  source: IngestionSource,
+  activeRun?: IngestionRun | null
+): SourceDiagnosticInfo | null {
+  return buildDiagnosticInfo({
+    isFailed: source.last_run_status === 'FAILED' || activeRun?.status === 'FAILED',
+    totalRows: activeRun?.total_rows ?? source.last_run_total_rows,
+    validRows: activeRun?.valid_rows ?? source.last_run_valid_rows,
+    failedRows: activeRun?.failed_rows ?? source.last_run_failed_rows ?? 0,
+    rawError: activeRun?.error_message ?? source.last_run_error,
+    userTitle: activeRun?.user_title ?? source.user_title,
+    suggestedFix: activeRun?.suggested_fix ?? source.suggested_fix,
+    technicalDetail: activeRun?.technical_detail ?? source.technical_detail,
+    errorCode: activeRun?.error_code ?? source.error_code,
+    timestamp: activeRun?.finished_at ?? source.last_run_finished_at,
+  });
+}
+
+export function getRunDiagnostics(run: IngestionRun): SourceDiagnosticInfo | null {
+  return buildDiagnosticInfo({
+    isFailed: run.status === 'FAILED',
+    totalRows: run.total_rows,
+    validRows: run.valid_rows,
+    failedRows: run.failed_rows ?? 0,
+    rawError: run.error_message,
+    userTitle: run.user_title,
+    suggestedFix: run.suggested_fix,
+    technicalDetail: run.technical_detail,
+    errorCode: run.error_code,
+    timestamp: run.finished_at ?? run.started_at,
+  });
 }
 
 async function parseErrorResponse(res: Response): Promise<SourceApiError> {

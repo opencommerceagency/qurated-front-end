@@ -72,7 +72,7 @@ export const InfoBanner: React.FC<InfoBannerProps> = ({
   </div>
 );
 
-type BadgeVariant = 'success' | 'neutral' | 'warning';
+type BadgeVariant = 'success' | 'neutral' | 'warning' | 'danger' | 'info';
 
 export const StatusBadge: React.FC<{ variant?: BadgeVariant; children: React.ReactNode }> = ({
   variant = 'success',
@@ -82,6 +82,8 @@ export const StatusBadge: React.FC<{ variant?: BadgeVariant; children: React.Rea
     success: 'bg-sage-100 text-sage-700 border-sage-200',
     neutral: 'bg-well text-ink-600 border-line',
     warning: 'bg-amber-100 text-amber-800 border-amber-400/40',
+    danger: 'bg-danger-50 text-danger-700 border-danger-200',
+    info: 'bg-info-50 text-info-700 border-info-200',
   };
 
   return (

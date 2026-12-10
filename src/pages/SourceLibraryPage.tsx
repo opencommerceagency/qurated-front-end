@@ -18,9 +18,11 @@ import {
   ChevronDown,
   ChevronRight,
   Wrench,
+  History,
 } from 'lucide-react';
-import { PageHeader, Card } from '../components/ui';
+import { PageHeader, Card, StatusBadge } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
+import { SourceHistoryDrawer } from '../components/SourceHistoryDrawer';
 import { Toast } from '../components/Toast';
 import { useWorkspace } from '../context/useWorkspace';
 import { useIngestionSources } from '../hooks/useIngestionSources';
@@ -245,6 +247,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   const [showTechDetailsMap, setShowTechDetailsMap] = useState<Record<string, boolean>>({});
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
+  const [historySource, setHistorySource] = useState<IngestionSource | null>(null);
 
   const {
     tab,
@@ -359,7 +362,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
       {apiError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-5 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-3 text-xs text-red-800"
+          className="rounded-xl border border-danger-200 bg-danger-50 px-5 py-3.5 mb-5 flex flex-wrap items-center justify-between gap-3 text-xs text-danger-700"
         >
           <span>
             <strong className="font-semibold">Unable to reach API:</strong> {apiError}
@@ -367,7 +370,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
           <button
             type="button"
             onClick={() => refreshSourcesForTab(tab)}
-            className="px-3 py-1 rounded-lg border border-red-300 bg-card hover:bg-red-100 font-medium text-red-700"
+            className="px-3 py-1 rounded-lg border border-danger-200 bg-card hover:bg-well font-medium text-danger-700"
           >
             Retry connection
           </button>
@@ -539,12 +542,14 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                       <tr className="hover:bg-well/40 transition-colors">
                       <td className="py-3.5 px-4 lg:w-full lg:max-w-0">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            title={item.name}
-                            className="font-medium text-ink-900 truncate"
+                          <button
+                            type="button"
+                            onClick={() => setHistorySource(item)}
+                            title={`View history for ${item.name}`}
+                            className="font-medium text-ink-900 truncate hover:underline text-left"
                           >
                             {item.name}
-                          </span>
+                          </button>
                           <span className="shrink-0 px-1.5 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-700">
                             {item.protocol} · {item.type.toUpperCase()}
                           </span>
@@ -589,29 +594,29 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                       <td className="py-3.5 px-3 min-w-[140px] max-w-[200px]">
                         <div className="flex flex-col items-start gap-1">
                           {status.kind === 'NEVER_RUN' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium">
-                              <span className="w-2 h-2 rounded-full bg-slate-400" />
+                            <StatusBadge variant="neutral">
+                              <span className="w-2 h-2 rounded-full bg-ink-400" />
                               Never run
-                            </span>
+                            </StatusBadge>
                           )}
                           {status.kind === 'FETCHING' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium">
+                            <StatusBadge variant="info">
                               <Loader2 className="w-3 h-3 animate-spin" />
                               Fetching...
-                            </span>
+                            </StatusBadge>
                           )}
                           {status.kind === 'SUCCESS' && (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sage-100 text-sage-800 text-[11px] font-medium">
+                            <StatusBadge variant="success">
                               <Check className="w-3 h-3" />
                               Success
-                            </span>
+                            </StatusBadge>
                           )}
                           {status.kind === 'WARNING' && (
                             <button
                               type="button"
                               onClick={() => toggleDiagnosticDrawer(item.id)}
                               aria-expanded={isDiagnosticOpen}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-medium hover:bg-amber-200/70 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-amber-400/40 bg-amber-100 text-amber-800 text-[11px] font-medium hover:opacity-90 transition-opacity"
                             >
                               <AlertTriangle className="w-3 h-3" />
                               Warning
@@ -622,7 +627,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                               type="button"
                               onClick={() => toggleDiagnosticDrawer(item.id)}
                               aria-expanded={isDiagnosticOpen}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-medium hover:bg-red-200/70 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-danger-200 bg-danger-50 text-danger-700 text-[11px] font-medium hover:opacity-90 transition-opacity"
                             >
                               <XCircle className="w-3 h-3" />
                               Failed
@@ -630,7 +635,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           )}
 
                           {status.slowNote && (
-                            <span className="text-[11px] font-medium text-blue-700">
+                            <span className="text-[11px] font-medium text-info-700">
                               {status.slowNote}
                             </span>
                           )}
@@ -638,7 +643,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           <span
                             className={`text-[11px] ${
                               status.kind === 'FAILED'
-                                ? 'text-red-700'
+                                ? 'text-danger-700'
                                 : status.kind === 'WARNING'
                                   ? 'text-amber-800'
                                   : 'text-ink-400'
@@ -691,19 +696,15 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                             </button>
                           )}
 
-                          {tab === 'active' && !onEditSourceClick && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedSourceId(
-                                  selectedSourceId === item.id ? null : item.id
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
-                            >
-                              Details
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setHistorySource(item)}
+                            aria-label={`View History for ${item.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            History
+                          </button>
 
                           <button
                             type="button"
@@ -724,14 +725,14 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                           <div
                             className={`rounded-xl border p-4 space-y-3 ${
                               diagnostic.severity === 'FAILED'
-                                ? 'border-red-200 bg-red-50/70'
-                                : 'border-amber-300/60 bg-amber-100/40'
+                                ? 'border-danger-200 bg-danger-50'
+                                : 'border-amber-400/40 bg-amber-100/50'
                             }`}
                           >
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div className="flex items-start gap-2.5 min-w-0">
                                 {diagnostic.severity === 'FAILED' ? (
-                                  <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                                  <XCircle className="w-4 h-4 text-danger-700 shrink-0 mt-0.5" />
                                 ) : (
                                   <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
                                 )}
@@ -739,8 +740,8 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                                   <div
                                     className={`text-xs font-semibold ${
                                       diagnostic.severity === 'FAILED'
-                                        ? 'text-red-900'
-                                        : 'text-amber-900'
+                                        ? 'text-danger-700'
+                                        : 'text-amber-800'
                                     }`}
                                   >
                                     {diagnostic.userTitle}
@@ -748,7 +749,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                                   <p
                                     className={`text-xs ${
                                       diagnostic.severity === 'FAILED'
-                                        ? 'text-red-800'
+                                        ? 'text-danger-700'
                                         : 'text-amber-800'
                                     }`}
                                   >
@@ -831,7 +832,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
               <span className="font-mono">{getTargetAndResolvedFile(selectedSource).target}</span>
             </div>
             {selectedSource.last_run_status === 'FAILED' && selectedSource.last_run_error && (
-              <div className="text-[11px] text-red-700">
+              <div className="text-[11px] text-danger-700">
                 <strong>{formatFetchError(selectedSource.last_run_error)?.title}:</strong>{' '}
                 {formatFetchError(selectedSource.last_run_error)?.hint}
               </div>
@@ -895,6 +896,12 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             void handleSyncSource(saved);
           }
         }}
+      />
+
+      <SourceHistoryDrawer
+        key={historySource?.id ?? 'history-closed'}
+        source={historySource}
+        onClose={() => setHistorySource(null)}
       />
 
       <Toast toast={toast} onDismiss={dismissToast} />

@@ -22,7 +22,7 @@ const VARIANT_STYLES: Record<ToastVariant, string> = {
   success: 'border-sage-200 bg-sage-50 text-sage-800',
   info: 'border-line bg-card text-ink-900',
   warning: 'border-amber-400/50 bg-amber-100 text-amber-800',
-  error: 'border-red-300 bg-red-50 text-red-800',
+  error: 'border-danger-200 bg-danger-50 text-danger-700',
 };
 
 export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
@@ -42,7 +42,7 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
     ) : toast.variant === 'warning' ? (
       <AlertTriangle className="w-4 h-4 shrink-0 text-amber-800" />
     ) : toast.variant === 'error' ? (
-      <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+      <AlertCircle className="w-4 h-4 shrink-0 text-danger-700" />
     ) : (
       <Info className="w-4 h-4 shrink-0 text-ink-600" />
     );
