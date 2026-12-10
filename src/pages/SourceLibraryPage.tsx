@@ -18,9 +18,11 @@ import {
   ChevronDown,
   ChevronRight,
   Wrench,
+  History,
 } from 'lucide-react';
 import { PageHeader, Card } from '../components/ui';
 import { SourceFormModal } from '../components/SourceFormModal';
+import { SourceHistoryDrawer } from '../components/SourceHistoryDrawer';
 import { Toast } from '../components/Toast';
 import { useWorkspace } from '../context/useWorkspace';
 import { useIngestionSources } from '../hooks/useIngestionSources';
@@ -245,6 +247,7 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
   const [showTechDetailsMap, setShowTechDetailsMap] = useState<Record<string, boolean>>({});
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<IngestionSource | null>(null);
+  const [historySource, setHistorySource] = useState<IngestionSource | null>(null);
 
   const {
     tab,
@@ -539,12 +542,14 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                       <tr className="hover:bg-well/40 transition-colors">
                       <td className="py-3.5 px-4 lg:w-full lg:max-w-0">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            title={item.name}
-                            className="font-medium text-ink-900 truncate"
+                          <button
+                            type="button"
+                            onClick={() => setHistorySource(item)}
+                            title={`View history for ${item.name}`}
+                            className="font-medium text-ink-900 truncate hover:underline text-left"
                           >
                             {item.name}
-                          </span>
+                          </button>
                           <span className="shrink-0 px-1.5 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-700">
                             {item.protocol} · {item.type.toUpperCase()}
                           </span>
@@ -691,19 +696,15 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
                             </button>
                           )}
 
-                          {tab === 'active' && !onEditSourceClick && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedSourceId(
-                                  selectedSourceId === item.id ? null : item.id
-                                )
-                              }
-                              className="px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
-                            >
-                              Details
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setHistorySource(item)}
+                            aria-label={`View History for ${item.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            History
+                          </button>
 
                           <button
                             type="button"
@@ -895,6 +896,12 @@ export const SourceLibraryPage: React.FC<SourceLibraryPageProps> = ({
             void handleSyncSource(saved);
           }
         }}
+      />
+
+      <SourceHistoryDrawer
+        key={historySource?.id ?? 'history-closed'}
+        source={historySource}
+        onClose={() => setHistorySource(null)}
       />
 
       <Toast toast={toast} onDismiss={dismissToast} />
