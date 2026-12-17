@@ -4,6 +4,7 @@ export type ScreenId =
   | 'dossier'
   | 'library'
   | 'history'
+  | 'models'
   | 'settings';
 
 export interface AttributeField {

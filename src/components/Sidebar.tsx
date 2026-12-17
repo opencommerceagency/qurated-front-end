@@ -5,6 +5,7 @@ import {
   ShieldCheck,
   FileText,
   GitFork,
+  SlidersHorizontal,
   Settings,
   Check,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ export const Sidebar: React.FC = () => {
     { id: 'dossier', label: 'Product evidence dossier', icon: <ShieldCheck className="w-4 h-4" /> },
     { id: 'library', label: 'Enrichment source library', icon: <FileText className="w-4 h-4" /> },
     { id: 'history', label: 'Enrichment run history', icon: <GitFork className="w-4 h-4" /> },
+    { id: 'models', label: 'Product data models', icon: <SlidersHorizontal className="w-4 h-4" /> },
   ];
 
   return (
@@ -79,7 +81,7 @@ export const Sidebar: React.FC = () => {
               ? isConnected
                 ? 'Preferences sync automatically with your workspace API.'
                 : 'Personal preferences stay in this browser preview.'
-              : 'Product fields, source evidence and review decisions stay connected across six screens.'}
+              : 'Product fields, source evidence and review decisions stay connected across seven screens.'}
           </p>
         </div>
 

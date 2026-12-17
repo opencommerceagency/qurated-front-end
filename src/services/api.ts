@@ -709,6 +709,64 @@ export async function triggerAndPollSync(
   return null;
 }
 
+export type ProductModelStatus = 'ACTIVE' | 'ARCHIVED';
+export type ProductModelAttributeDataType =
+  | 'string'
+  | 'integer'
+  | 'boolean'
+  | 'list_of_values';
+
+export interface ProductModelAttribute {
+  id: string;
+  model_id: string;
+  name: string;
+  key: string;
+  data_type: ProductModelAttributeDataType;
+  is_required: boolean;
+  unit_type?: string | null;
+  allowed_values: string[];
+  list_of_values?: string[];
+}
+
+export interface ProductModel {
+  id: string;
+  merchant_id: string | null;
+  name: string;
+  description?: string | null;
+  status: ProductModelStatus;
+  schema_version: number;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  attributes: ProductModelAttribute[];
+}
+
+export async function listProductModels(options?: {
+  status?: ProductModelStatus;
+  signal?: AbortSignal;
+}): Promise<ProductModel[]> {
+  const params = new URLSearchParams();
+  if (options?.status) {
+    params.set('status', options.status);
+  }
+  const query = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models${query}`, {
+    method: 'GET',
+    headers: buildSourceHeaders(false),
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  if (Array.isArray(data)) return data as ProductModel[];
+  if (Array.isArray(data?.models)) return data.models as ProductModel[];
+  return [];
+}
+
 export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
   isConnected: false,
   products: [
