@@ -10,6 +10,9 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { Card, PageHeader, StatusBadge } from '../components/ui';
+import { ProductModelFormModal } from '../components/ProductModelFormModal';
+import { ProductModelDetailView } from '../components/ProductModelDetailView';
+import { Toast, ToastItem } from '../components/Toast';
 import { useProductModels } from '../hooks/useProductModels';
 import { ProductModel } from '../services/api';
 
@@ -64,6 +67,32 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
   } = useProductModels();
 
   const [query, setQuery] = useState('');
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<ProductModel | null>(null);
+  const [toast, setToast] = useState<ToastItem | null>(null);
+
+  const showToast = (next: Omit<ToastItem, 'id'>) => {
+    setToast({
+      ...next,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    });
+  };
+
+  const handleOpenCreate = () => {
+    if (onCreateModelClick) {
+      onCreateModelClick();
+      return;
+    }
+    setIsCreateOpen(true);
+  };
+
+  const handleSelectModel = (model: ProductModel) => {
+    if (onSelectModelClick) {
+      onSelectModelClick(model);
+      return;
+    }
+    setSelectedModel(model);
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -72,6 +101,28 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
       `${m.name} ${m.description ?? ''} v${m.schema_version}`.toLowerCase().includes(q)
     );
   }, [models, query]);
+
+  if (selectedModel) {
+    return (
+      <>
+        <ProductModelDetailView
+          key={selectedModel.id}
+          model={selectedModel}
+          onBack={() => setSelectedModel(null)}
+          onModelUpdated={(updated) => {
+            setSelectedModel(updated);
+            void refreshModels();
+            showToast({
+              variant: 'success',
+              title: `Model "${updated.name}" updated`,
+              description: 'Name and description saved.',
+            });
+          }}
+        />
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </>
+    );
+  }
 
   return (
     <div>
@@ -94,10 +145,8 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
             </button>
             <button
               type="button"
-              onClick={onCreateModelClick}
-              disabled={!onCreateModelClick}
-              title={!onCreateModelClick ? 'Model creation coming in F3.2' : undefined}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors disabled:opacity-60"
+              onClick={handleOpenCreate}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               Create Model
@@ -203,10 +252,8 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
             {!query && (
               <button
                 type="button"
-                onClick={onCreateModelClick}
-                disabled={!onCreateModelClick}
-                title={!onCreateModelClick ? 'Model creation coming in F3.2' : undefined}
-                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors disabled:opacity-60"
+                onClick={handleOpenCreate}
+                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Create Model
@@ -236,10 +283,8 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
                   return (
                     <tr
                       key={model.id}
-                      onClick={onSelectModelClick ? () => onSelectModelClick(model) : undefined}
-                      className={`hover:bg-well/40 transition-colors ${
-                        onSelectModelClick ? 'cursor-pointer' : ''
-                      }`}
+                      onClick={() => handleSelectModel(model)}
+                      className="hover:bg-well/40 transition-colors cursor-pointer"
                     >
                       <td className="py-3.5 px-5 max-w-md">
                         <div className="flex flex-wrap items-center gap-2">
@@ -296,6 +341,24 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
           </div>
         )}
       </Card>
+
+      <ProductModelFormModal
+        key={isCreateOpen ? 'create-open' : 'create-closed'}
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onCreated={(created) => {
+          setIsCreateOpen(false);
+          setSelectedModel(created);
+          void refreshModels();
+          showToast({
+            variant: 'success',
+            title: `Model "${created.name}" created`,
+            description: `Initialized at v${created.schema_version}.`,
+          });
+        }}
+      />
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 };

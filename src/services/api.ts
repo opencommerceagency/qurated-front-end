@@ -742,6 +742,17 @@ export interface ProductModel {
   attributes: ProductModelAttribute[];
 }
 
+export interface CreateProductModelInput {
+  name: string;
+  description?: string | null;
+}
+
+export interface UpdateProductModelInput {
+  name?: string;
+  description?: string | null;
+  status?: ProductModelStatus;
+}
+
 export async function listProductModels(options?: {
   status?: ProductModelStatus;
   signal?: AbortSignal;
@@ -765,6 +776,60 @@ export async function listProductModels(options?: {
   if (Array.isArray(data)) return data as ProductModel[];
   if (Array.isArray(data?.models)) return data.models as ProductModel[];
   return [];
+}
+
+export async function getProductModel(
+  modelId: string,
+  options?: { version?: number; signal?: AbortSignal }
+): Promise<ProductModel> {
+  const query =
+    typeof options?.version === 'number' ? `?version=${options.version}` : '';
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models/${modelId}${query}`, {
+    method: 'GET',
+    headers: buildSourceHeaders(false),
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  return (await res.json()) as ProductModel;
+}
+
+export async function createProductModel(
+  input: CreateProductModelInput
+): Promise<ProductModel> {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models`, {
+    method: 'POST',
+    headers: buildSourceHeaders(true),
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  return (data?.model ?? data) as ProductModel;
+}
+
+export async function updateProductModel(
+  modelId: string,
+  input: UpdateProductModelInput
+): Promise<ProductModel> {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models/${modelId}`, {
+    method: 'PUT',
+    headers: buildSourceHeaders(true),
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  return (data?.model ?? data) as ProductModel;
 }
 
 export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
