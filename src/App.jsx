@@ -6,6 +6,7 @@ import { ProductReviewPage } from './pages/ProductReviewPage';
 import { EvidenceDossierPage } from './pages/EvidenceDossierPage';
 import { SourceLibraryPage } from './pages/SourceLibraryPage';
 import { RunHistoryPage } from './pages/RunHistoryPage';
+import { ProductModelsPage } from './pages/ProductModelsPage';
 import { UserSettingsPage } from './pages/UserSettingsPage';
 
 function WorkspaceRouter() {
@@ -18,6 +19,7 @@ function WorkspaceRouter() {
       {activeScreen === 'dossier' && <EvidenceDossierPage />}
       {activeScreen === 'library' && <SourceLibraryPage />}
       {activeScreen === 'history' && <RunHistoryPage />}
+      {activeScreen === 'models' && <ProductModelsPage />}
       {activeScreen === 'settings' && <UserSettingsPage />}
     </AppShell>
   );
