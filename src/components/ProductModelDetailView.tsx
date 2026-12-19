@@ -4,9 +4,12 @@ import {
   Archive,
   ArrowLeft,
   Check,
+  Database,
   History,
+  Link2,
   Loader2,
   Lock,
+  Package,
   Pencil,
   Plus,
   RefreshCw,
@@ -25,9 +28,11 @@ import {
   ProductModel,
   ProductModelAttribute,
   ProductModelAttributeInput,
+  ProductModelUsage,
   ProductModelVersion,
   SourceApiError,
   getProductModel,
+  getProductModelUsage,
   listModelAttributes,
   listProductModelVersions,
   updateProductModel,
@@ -224,12 +229,79 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   const [isSavingVersion, setIsSavingVersion] = useState(false);
   const [versionSaveError, setVersionSaveError] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [detailTab, setDetailTab] = useState<'schema' | 'usage'>('schema');
+  const [usageFilter, setUsageFilter] = useState<'all' | 'sources' | 'products'>(
+    'all'
+  );
+  const [usage, setUsage] = useState<ProductModelUsage | null>(null);
+  const [isLoadingUsage, setIsLoadingUsage] = useState(true);
+  const [usageError, setUsageError] = useState<string | null>(null);
 
   const isViewingHistorical = selectedVersion !== model.schema_version;
   const effectiveReadOnly = isReadOnly || isViewingHistorical;
   const displayedAttributes: DraftAttribute[] = isViewingHistorical
     ? historicalAttributes
     : attributes;
+
+  const fetchUsage = useCallback(
+    async (signal?: AbortSignal) => {
+      setIsLoadingUsage(true);
+      setUsageError(null);
+      try {
+        const result = await getProductModelUsage(model.id, {
+          versions,
+          signal,
+        });
+        if (!signal?.aborted) {
+          setUsage(result);
+        }
+      } catch (err) {
+        if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
+          return;
+        }
+        setUsageError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load model usage from B2.'
+        );
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoadingUsage(false);
+        }
+      }
+    },
+    [model.id, versions]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getProductModelUsage(model.id, { versions, signal: controller.signal })
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setUsage(result);
+          setUsageError(null);
+        }
+      })
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          (err as { name?: string })?.name === 'AbortError'
+        ) {
+          return;
+        }
+        setUsageError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load model usage from B2.'
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoadingUsage(false);
+        }
+      });
+    return () => controller.abort();
+  }, [model.id, versions]);
 
   const draftCounts = useMemo(() => {
     let added = 0;
@@ -816,7 +888,44 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
         </Card>
       )}
 
+      {/* Detail Tabs */}
+      <div className="flex items-center gap-2 mb-5">
+        <button
+          type="button"
+          onClick={() => setDetailTab('schema')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+            detailTab === 'schema'
+              ? 'bg-card border-line text-ink-900 shadow-xs'
+              : 'bg-transparent border-transparent text-ink-600 hover:text-ink-900 hover:bg-well'
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          Schema
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-well text-ink-600 font-mono">
+            {displayedAttributes.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setDetailTab('usage')}
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+            detailTab === 'usage'
+              ? 'bg-card border-line text-ink-900 shadow-xs'
+              : 'bg-transparent border-transparent text-ink-600 hover:text-ink-900 hover:bg-well'
+          }`}
+        >
+          <Link2 className="w-3.5 h-3.5" />
+          Usage
+          {usage && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-well text-ink-600 font-mono">
+              {usage.sourceCount + usage.productCount}
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Attribute Schema Section */}
+      {detailTab === 'schema' && (
       <Card className="overflow-hidden">
         <div className="px-6 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1199,6 +1308,252 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
           </div>
         ) : null}
       </Card>
+      )}
+
+      {/* Usage Panel */}
+      {detailTab === 'usage' && (
+        <Card className="overflow-hidden">
+          <div className="px-6 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-ink-400">
+                Downstream Impact
+              </div>
+              <h2 className="font-serif text-xl text-ink-900 mt-0.5">
+                Model usage
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {usage && (
+                <div className="font-mono text-[11px] text-ink-600">
+                  {usage.sourceCount}{' '}
+                  {usage.sourceCount === 1 ? 'Source' : 'Sources'} ·{' '}
+                  {usage.productCount}{' '}
+                  {usage.productCount === 1 ? 'Product' : 'Products'}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => void fetchUsage()}
+                disabled={isLoadingUsage}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-ink-600 ${
+                    isLoadingUsage ? 'animate-spin' : ''
+                  }`}
+                />
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="px-6 py-3 border-b border-line bg-well/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  {
+                    key: 'all',
+                    label: `All (${
+                      usage ? usage.sourceCount + usage.productCount : 0
+                    })`,
+                  },
+                  {
+                    key: 'sources',
+                    label: `Sources (${usage?.sourceCount ?? 0})`,
+                  },
+                  {
+                    key: 'products',
+                    label: `Products (${usage?.productCount ?? 0})`,
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setUsageFilter(item.key)}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                    usageFilter === item.key
+                      ? 'bg-card border border-line text-ink-900'
+                      : 'text-ink-600 hover:text-ink-900'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {usageError && (
+            <div
+              role="alert"
+              className="mx-6 my-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-danger-700"
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-danger-700" />
+                <span>
+                  <strong className="font-semibold">Failed to load usage:</strong>{' '}
+                  {usageError}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void fetchUsage()}
+                className="px-3 py-1 rounded-lg border border-danger-200 bg-card hover:bg-danger-100 font-medium text-danger-700"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {isLoadingUsage ? (
+            <div
+              className="divide-y divide-line px-6 py-2"
+              aria-busy="true"
+              aria-label="Loading model usage"
+            >
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="py-4 animate-pulse flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-2 flex-1">
+                    <div className="h-4 w-48 rounded bg-well" />
+                    <div className="h-3 w-36 rounded bg-well" />
+                  </div>
+                  <div className="h-6 w-16 rounded-full bg-well" />
+                </div>
+              ))}
+            </div>
+          ) : !usageError &&
+            usage &&
+            usage.sourceCount === 0 &&
+            usage.productCount === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <Link2 className="w-6 h-6 text-ink-400 mx-auto mb-2.5" />
+              <div className="text-sm font-semibold text-ink-900">
+                No sources or products reference this model yet
+              </div>
+              <p className="mt-1 text-xs text-ink-600 max-w-md mx-auto">
+                Once an ingestion source or product extraction run uses{' '}
+                <strong className="text-ink-900">{model.name}</strong>, it will
+                appear here with its bound version.
+              </p>
+            </div>
+          ) : !usageError && usage ? (
+            <div className="divide-y divide-line">
+              {(usageFilter === 'all' || usageFilter === 'sources') && (
+                <div className="p-6">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-ink-900">
+                      <Database className="w-4 h-4 text-ink-400" />
+                      Sources ({usage.sourceCount})
+                    </div>
+                  </div>
+                  {usage.sources.length === 0 ? (
+                    <p className="text-xs text-ink-400">
+                      No ingestion sources are linked to this model.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-line rounded-xl border border-line overflow-hidden">
+                      {usage.sources.map((src) => (
+                        <div
+                          key={src.id}
+                          className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-card text-xs"
+                        >
+                          <div>
+                            <div className="font-medium text-ink-900">
+                              {src.name}
+                            </div>
+                            <div className="font-mono text-[11px] text-ink-400 mt-0.5">
+                              {src.id}
+                              {src.protocol ? ` · ${src.protocol}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {src.status && (
+                              <StatusBadge
+                                variant={
+                                  src.status === 'ACTIVE' ? 'success' : 'neutral'
+                                }
+                              >
+                                {src.status}
+                              </StatusBadge>
+                            )}
+                            <StatusBadge variant="info">
+                              {src.model_version
+                                ? `v${src.model_version}`
+                                : `Latest (v${model.schema_version})`}
+                            </StatusBadge>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(usageFilter === 'all' || usageFilter === 'products') && (
+                <div className="p-6">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-ink-900">
+                      <Package className="w-4 h-4 text-ink-400" />
+                      Products ({usage.productCount})
+                    </div>
+                  </div>
+                  {usage.products.length === 0 ? (
+                    <p className="text-xs text-ink-400">
+                      No products are currently bound to this model.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-line rounded-xl border border-line overflow-hidden">
+                      {usage.products.map((prod) => (
+                        <div
+                          key={prod.id}
+                          className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-card text-xs"
+                        >
+                          <div>
+                            <div className="font-medium text-ink-900">
+                              {prod.name || prod.supplier_sku || prod.id}
+                            </div>
+                            <div className="font-mono text-[11px] text-ink-400 mt-0.5">
+                              {prod.supplier_sku ? `${prod.supplier_sku} · ` : ''}
+                              {prod.id}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {prod.state && (
+                              <StatusBadge
+                                variant={
+                                  prod.state === 'ENRICHED'
+                                    ? 'success'
+                                    : prod.state === 'NEEDS_REVIEW'
+                                      ? 'warning'
+                                      : prod.state === 'FAILED_EXTRACTION'
+                                        ? 'danger'
+                                        : 'neutral'
+                                }
+                              >
+                                {prod.state}
+                              </StatusBadge>
+                            )}
+                            <StatusBadge variant="info">
+                              {prod.model_version
+                                ? `v${prod.model_version}`
+                                : prod.model_version_id
+                                  ? `Snapshot ${prod.model_version_id.slice(0, 8)}`
+                                  : `v${model.schema_version}`}
+                            </StatusBadge>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </Card>
+      )}
 
       <AttributeEditorDrawer
         key={
