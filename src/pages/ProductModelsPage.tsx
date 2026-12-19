@@ -120,6 +120,15 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
               description: 'Name and description saved.',
             });
           }}
+          onVersionSaved={(updated) => {
+            setSelectedModel(updated);
+            void refreshModels();
+            showToast({
+              variant: 'success',
+              title: `Saved as v${updated.schema_version}`,
+              description: `"${updated.name}" now has a new immutable schema version.`,
+            });
+          }}
           onArchiveClick={() => setArchivingModel(selectedModel)}
         />
         <ArchiveModelModal

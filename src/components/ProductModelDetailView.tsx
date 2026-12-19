@@ -4,12 +4,14 @@ import {
   Archive,
   ArrowLeft,
   Check,
+  History,
   Loader2,
   Lock,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
   SlidersHorizontal,
   Trash2,
   X,
@@ -22,8 +24,12 @@ import {
 import {
   ProductModel,
   ProductModelAttribute,
+  ProductModelAttributeInput,
+  ProductModelVersion,
   SourceApiError,
+  getProductModel,
   listModelAttributes,
+  listProductModelVersions,
   updateProductModel,
 } from '../services/api';
 import {
@@ -61,7 +67,19 @@ interface ProductModelDetailViewProps {
   model: ProductModel;
   onBack: () => void;
   onModelUpdated: (updated: ProductModel) => void;
+  onVersionSaved?: (updated: ProductModel) => void;
   onArchiveClick?: () => void;
+}
+
+function formatVersionDate(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 const DATA_TYPE_BADGE: Record<
@@ -162,6 +180,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   model,
   onBack,
   onModelUpdated,
+  onVersionSaved,
   onArchiveClick,
 }) => {
   const isGlobal = model.merchant_id === null;
@@ -192,6 +211,25 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   const [removingAttribute, setRemovingAttribute] = useState<DraftAttribute | null>(
     null
   );
+
+  const [versions, setVersions] = useState<ProductModelVersion[]>([]);
+  const [selectedVersion, setSelectedVersion] = useState<number>(
+    model.schema_version
+  );
+  const [historicalAttributes, setHistoricalAttributes] = useState<
+    ProductModelAttribute[]
+  >([]);
+  const [isLoadingHistorical, setIsLoadingHistorical] = useState(false);
+  const [versionError, setVersionError] = useState<string | null>(null);
+  const [isSavingVersion, setIsSavingVersion] = useState(false);
+  const [versionSaveError, setVersionSaveError] = useState<string | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  const isViewingHistorical = selectedVersion !== model.schema_version;
+  const effectiveReadOnly = isReadOnly || isViewingHistorical;
+  const displayedAttributes: DraftAttribute[] = isViewingHistorical
+    ? historicalAttributes
+    : attributes;
 
   const draftCounts = useMemo(() => {
     let added = 0;
@@ -288,13 +326,40 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
     return () => controller.abort();
   }, [model.id, model.status]);
 
+  useEffect(() => {
+    if (model.status === 'ARCHIVED') {
+      return;
+    }
+    const controller = new AbortController();
+    listProductModelVersions(model.id, { signal: controller.signal })
+      .then((list) => {
+        if (!controller.signal.aborted) {
+          setVersions(list);
+        }
+      })
+      .catch(() => {
+        // Version selector still falls back to current schema_version if history fails
+      });
+    return () => controller.abort();
+  }, [model.id, model.status, model.schema_version]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
   const handleOpenAddAttribute = () => {
-    if (isReadOnly) return;
+    if (effectiveReadOnly) return;
     setDrawerState({ mode: 'add', attribute: null });
   };
 
   const handleOpenEditAttribute = (attr: DraftAttribute) => {
-    if (isReadOnly || attr.draftStatus === 'removed') return;
+    if (effectiveReadOnly || attr.draftStatus === 'removed') return;
     setDrawerState({ mode: 'edit', attribute: attr });
   };
 
@@ -386,6 +451,111 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
 
   const handleDiscardDraft = () => {
     setAttributes(savedAttributes);
+    setVersionSaveError(null);
+  };
+
+  const handleAttemptBack = () => {
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+      return;
+    }
+    onBack();
+  };
+
+  const handleSelectVersion = async (targetVersion: number) => {
+    if (targetVersion === selectedVersion) return;
+    setVersionError(null);
+
+    if (targetVersion === model.schema_version) {
+      setSelectedVersion(targetVersion);
+      setHistoricalAttributes([]);
+      return;
+    }
+
+    const match = versions.find((v) => v.version === targetVersion);
+    if (match?.snapshot?.attributes) {
+      setSelectedVersion(targetVersion);
+      setHistoricalAttributes(match.snapshot.attributes);
+      return;
+    }
+
+    setSelectedVersion(targetVersion);
+    setIsLoadingHistorical(true);
+    try {
+      const snapshotModel = await getProductModel(model.id, {
+        version: targetVersion,
+      });
+      setHistoricalAttributes(snapshotModel.attributes ?? []);
+    } catch (err) {
+      setVersionError(
+        err instanceof Error
+          ? err.message
+          : `Unable to load version v${targetVersion}.`
+      );
+      setHistoricalAttributes([]);
+    } finally {
+      setIsLoadingHistorical(false);
+    }
+  };
+
+  const handleSaveNewVersion = async () => {
+    if (!hasUnsavedChanges || isSavingVersion || effectiveReadOnly) return;
+    setVersionSaveError(null);
+    setIsSavingVersion(true);
+
+    try {
+      const payload: ProductModelAttributeInput[] = attributes
+        .filter((attr) => attr.draftStatus !== 'removed')
+        .map((attr) => ({
+          name: attr.name,
+          key: attr.key,
+          data_type: attr.data_type,
+          is_required: attr.is_required,
+          ...(attr.description ? { description: attr.description } : {}),
+          ...(attr.unit_type ? { unit_type: attr.unit_type } : {}),
+          ...(attr.data_type === 'list_of_values'
+            ? {
+                allowed_values: attr.allowed_values,
+                list_of_values: attr.allowed_values,
+              }
+            : {}),
+          ...(attr.validation_rules
+            ? { validation_rules: attr.validation_rules }
+            : {}),
+        }));
+
+      const updated = await updateProductModel(model.id, {
+        attributes: payload,
+      });
+
+      const nextAttributes = updated.attributes ?? [];
+      setSavedAttributes(nextAttributes);
+      setAttributes(nextAttributes);
+      setSelectedVersion(updated.schema_version);
+      setHistoricalAttributes([]);
+      setVersionSaveError(null);
+
+      try {
+        const refreshedVersions = await listProductModelVersions(model.id);
+        setVersions(refreshedVersions);
+      } catch {
+        // Non-blocking if version list refresh fails
+      }
+
+      if (onVersionSaved) {
+        onVersionSaved(updated);
+      } else {
+        onModelUpdated(updated);
+      }
+    } catch (err) {
+      setVersionSaveError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to save new model version. Your draft edits have been preserved.'
+      );
+    } finally {
+      setIsSavingVersion(false);
+    }
   };
 
   const startEditing = () => {
@@ -460,7 +630,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
         breadcrumb={
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleAttemptBack}
             className="inline-flex items-center gap-1.5 text-ink-600 hover:text-ink-900"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -654,18 +824,74 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
               Attribute Schema
             </div>
             <h2 className="font-serif text-xl text-ink-900 mt-0.5">
-              Model attributes ({isLoadingAttributes ? '…' : attributes.length})
+              Model attributes (
+              {isLoadingAttributes || isLoadingHistorical
+                ? '…'
+                : displayedAttributes.length}
+              )
             </h2>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-ink-400">
-              Version v{model.schema_version}
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
             {!isArchived && (
+              <div className="inline-flex items-center gap-1.5">
+                <History className="w-3.5 h-3.5 text-ink-400" />
+                <select
+                  aria-label="Model version history"
+                  value={selectedVersion}
+                  disabled={hasUnsavedChanges || isSavingVersion}
+                  title={
+                    hasUnsavedChanges
+                      ? 'Save or discard draft changes before switching versions'
+                      : 'Inspect a model version'
+                  }
+                  onChange={(e) => void handleSelectVersion(Number(e.target.value))}
+                  className="px-2.5 py-1.5 rounded-lg border border-line bg-card text-xs font-mono text-ink-900 focus:outline-none focus:border-sage-600 disabled:opacity-50"
+                >
+                  {(() => {
+                    const seen = new Set<number>();
+                    const options: ProductModelVersion[] = [];
+                    if (!versions.some((v) => v.version === model.schema_version)) {
+                      options.push({
+                        version: model.schema_version,
+                        created_at: model.updated_at || model.created_at,
+                        created_by: model.updated_by || model.created_by,
+                      });
+                      seen.add(model.schema_version);
+                    }
+                    for (const v of versions) {
+                      if (!seen.has(v.version)) {
+                        seen.add(v.version);
+                        options.push(v);
+                      }
+                    }
+                    return options.map((v) => {
+                      const dateLabel = formatVersionDate(v.created_at);
+                      const author =
+                        v.created_by ||
+                        v.snapshot?.updated_by ||
+                        v.snapshot?.created_by;
+                      const meta = [
+                        v.version === model.schema_version ? 'Latest' : null,
+                        dateLabel || null,
+                        author ? `by ${author}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+                      return (
+                        <option key={v.version} value={v.version}>
+                          {`v${v.version}${meta ? ` (${meta})` : ''}`}
+                        </option>
+                      );
+                    });
+                  })()}
+                </select>
+              </div>
+            )}
+            {!isArchived && !isViewingHistorical && (
               <button
                 type="button"
                 onClick={() => void fetchAttributes()}
-                disabled={isLoadingAttributes || hasUnsavedChanges}
+                disabled={isLoadingAttributes || hasUnsavedChanges || isSavingVersion}
                 title={
                   hasUnsavedChanges
                     ? 'Discard draft changes before refreshing from B2'
@@ -681,11 +907,12 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                 Refresh
               </button>
             )}
-            {!isReadOnly && (
+            {!effectiveReadOnly && (
               <button
                 type="button"
                 onClick={handleOpenAddAttribute}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
+                disabled={isSavingVersion}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors disabled:opacity-50"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Attribute
@@ -694,7 +921,27 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
           </div>
         </div>
 
-        {hasUnsavedChanges && (
+        {isViewingHistorical && (
+          <div className="px-6 py-3 border-b border-line bg-well flex flex-wrap items-center justify-between gap-3 text-xs text-ink-700">
+            <div className="flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 text-ink-600 shrink-0" />
+              <span>
+                Viewing <strong className="text-ink-900">v{selectedVersion}</strong>{' '}
+                (read-only). Latest version is{' '}
+                <strong className="text-ink-900">v{model.schema_version}</strong>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSelectVersion(model.schema_version)}
+              className="px-3 py-1 rounded-lg border border-line bg-card hover:bg-well text-[11px] font-medium text-ink-900"
+            >
+              Return to latest (v{model.schema_version})
+            </button>
+          </div>
+        )}
+
+        {hasUnsavedChanges && !isViewingHistorical && (
           <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">Unsaved draft changes</span>
@@ -708,17 +955,56 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                   .join(' · ')}
               </span>
               <span className="text-amber-800">
-                — Changes stay in your local draft until published as v{model.schema_version + 1}.
+                — Will be saved as immutable v{model.schema_version + 1}.
               </span>
             </div>
-            <button
-              type="button"
-              onClick={handleDiscardDraft}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-card hover:bg-amber-100 text-[11px] font-medium text-amber-900"
-            >
-              <RotateCcw className="w-3 h-3" />
-              Discard draft
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                disabled={isSavingVersion}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-card hover:bg-amber-100 text-[11px] font-medium text-amber-900 disabled:opacity-50"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Discard Changes
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveNewVersion()}
+                disabled={isSavingVersion}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-[11px] font-semibold transition-colors disabled:opacity-60"
+              >
+                {isSavingVersion ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Save className="w-3 h-3" />
+                )}
+                {isSavingVersion ? 'Saving...' : 'Save as New Version'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {versionSaveError && (
+          <div
+            role="alert"
+            className="mx-6 mt-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 flex items-start gap-2 text-xs text-danger-700"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-danger-700" />
+            <span>
+              <strong className="font-semibold">Unable to save version:</strong>{' '}
+              {versionSaveError}
+            </span>
+          </div>
+        )}
+
+        {versionError && (
+          <div
+            role="alert"
+            className="mx-6 mt-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 flex items-start gap-2 text-xs text-danger-700"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-danger-700" />
+            <span>{versionError}</span>
           </div>
         )}
 
@@ -744,7 +1030,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
           </div>
         )}
 
-        {isLoadingAttributes ? (
+        {isLoadingAttributes || isLoadingHistorical ? (
           <div
             className="divide-y divide-line px-6 py-2"
             aria-busy="true"
@@ -763,18 +1049,18 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
               </div>
             ))}
           </div>
-        ) : attributes.length === 0 && !attributesError ? (
+        ) : displayedAttributes.length === 0 && !attributesError && !versionError ? (
           <div className="px-6 py-14 text-center">
             <SlidersHorizontal className="w-6 h-6 text-ink-400 mx-auto mb-2.5" />
             <div className="text-sm font-semibold text-ink-900">
               No attributes defined yet
             </div>
             <p className="mt-1 text-xs text-ink-600 max-w-md mx-auto">
-              {isReadOnly
-                ? 'This read-only model currently has no attributes.'
+              {effectiveReadOnly
+                ? 'This read-only model version currently has no attributes.'
                 : 'Add your first attribute to define field names, data types, and validation rules for this model.'}
             </p>
-            {!isReadOnly && (
+            {!effectiveReadOnly && (
               <button
                 type="button"
                 onClick={handleOpenAddAttribute}
@@ -785,7 +1071,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
               </button>
             )}
           </div>
-        ) : attributes.length > 0 ? (
+        ) : displayedAttributes.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -794,13 +1080,13 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                   <th className="py-3 px-4 font-medium">Data Type</th>
                   <th className="py-3 px-4 font-medium">Requirement</th>
                   <th className="py-3 px-4 font-medium">Validation Rules</th>
-                  {!isReadOnly && (
+                  {!effectiveReadOnly && (
                     <th className="py-3 px-6 font-medium text-right">Actions</th>
                   )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-xs">
-                {attributes.map((attr) => {
+                {displayedAttributes.map((attr) => {
                   const typeBadge = getDataTypeBadge(attr.data_type);
                   const rules = formatValidationRulesSummary(attr);
                   const isRemoved = attr.draftStatus === 'removed';
@@ -818,7 +1104,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                       key={attr.id}
                       onClick={() => handleOpenEditAttribute(attr)}
                       className={`transition-colors ${rowTone} ${
-                        !isReadOnly && !isRemoved ? 'cursor-pointer' : ''
+                        !effectiveReadOnly && !isRemoved ? 'cursor-pointer' : ''
                       }`}
                     >
                       <td className="py-3.5 px-6">
@@ -869,7 +1155,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                       >
                         <span className="text-xs">{rules.summary}</span>
                       </td>
-                      {!isReadOnly && (
+                      {!effectiveReadOnly && (
                         <td
                           className="py-3.5 px-6 text-right whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
@@ -990,6 +1276,70 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Remove attribute
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showLeaveConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-draft-modal-title"
+          onClick={() => setShowLeaveConfirm(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-line bg-card shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4">
+              <div>
+                <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-amber-800">
+                  Unsaved Changes
+                </div>
+                <h2
+                  id="leave-draft-modal-title"
+                  className="font-serif text-xl text-ink-900 mt-0.5"
+                >
+                  Discard unsaved draft?
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-ink-400 hover:text-ink-900 hover:bg-well"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-4 text-xs text-ink-600 leading-relaxed">
+              <p>
+                You have unsaved attribute draft changes on{' '}
+                <strong className="text-ink-900">{model.name}</strong>. Leaving now
+                will discard those changes.
+              </p>
+              <div className="pt-1 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="px-3.5 py-2 rounded-xl border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                >
+                  Stay &amp; keep editing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLeaveConfirm(false);
+                    onBack();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-danger-700 hover:bg-danger-800 text-white text-xs font-semibold transition-colors"
+                >
+                  Discard &amp; leave
                 </button>
               </div>
             </div>
