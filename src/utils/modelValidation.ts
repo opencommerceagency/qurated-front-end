@@ -68,3 +68,91 @@ export function validateAttributeDescription(
   }
   return undefined;
 }
+
+export interface TextRuleErrors {
+  minLength?: string;
+  maxLength?: string;
+  pattern?: string;
+}
+
+export interface NumberRuleErrors {
+  minValue?: string;
+  maxValue?: string;
+}
+
+export function validateTextRules(
+  minLengthRaw: string,
+  maxLengthRaw: string,
+  patternRaw: string
+): TextRuleErrors {
+  const errors: TextRuleErrors = {};
+  const minTrimmed = minLengthRaw.trim();
+  const maxTrimmed = maxLengthRaw.trim();
+  const patternTrimmed = patternRaw.trim();
+
+  let parsedMin: number | undefined;
+  if (minTrimmed !== '') {
+    const num = Number(minTrimmed);
+    if (!Number.isInteger(num) || num < 0) {
+      errors.minLength = 'Min length must be a non-negative whole number.';
+    } else {
+      parsedMin = num;
+    }
+  }
+
+  if (maxTrimmed !== '') {
+    const num = Number(maxTrimmed);
+    if (!Number.isInteger(num) || num <= 0) {
+      errors.maxLength = 'Max length must be a positive whole number.';
+    } else if (parsedMin !== undefined && num < parsedMin) {
+      errors.maxLength =
+        'Max length must be greater than or equal to Min length.';
+    }
+  }
+
+  if (patternTrimmed !== '') {
+    try {
+      new RegExp(patternTrimmed);
+    } catch {
+      errors.pattern = 'Invalid regular expression syntax.';
+    }
+  }
+
+  return errors;
+}
+
+export function validateNumberRules(
+  minValueRaw: string,
+  maxValueRaw: string,
+  numberFormat: 'decimal' | 'integer'
+): NumberRuleErrors {
+  const errors: NumberRuleErrors = {};
+  const minTrimmed = minValueRaw.trim();
+  const maxTrimmed = maxValueRaw.trim();
+
+  let parsedMin: number | undefined;
+  if (minTrimmed !== '') {
+    const num = Number(minTrimmed);
+    if (!Number.isFinite(num)) {
+      errors.minValue = 'Min value must be a valid number.';
+    } else if (numberFormat === 'integer' && !Number.isInteger(num)) {
+      errors.minValue = 'Min value must be a whole number.';
+    } else {
+      parsedMin = num;
+    }
+  }
+
+  if (maxTrimmed !== '') {
+    const num = Number(maxTrimmed);
+    if (!Number.isFinite(num)) {
+      errors.maxValue = 'Max value must be a valid number.';
+    } else if (numberFormat === 'integer' && !Number.isInteger(num)) {
+      errors.maxValue = 'Max value must be a whole number.';
+    } else if (parsedMin !== undefined && num < parsedMin) {
+      errors.maxValue =
+        'Max value must be greater than or equal to Min value.';
+    }
+  }
+
+  return errors;
+}

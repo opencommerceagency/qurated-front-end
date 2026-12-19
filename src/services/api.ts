@@ -716,6 +716,18 @@ export type ProductModelAttributeDataType =
   | 'boolean'
   | 'list_of_values';
 
+export type NumberFormatOption = 'decimal' | 'integer';
+
+export interface AttributeValidationRules {
+  min_length?: number | null;
+  max_length?: number | null;
+  pattern?: string | null;
+  number_format?: NumberFormatOption | null;
+  min_value?: number | null;
+  max_value?: number | null;
+  default_value?: boolean | null;
+}
+
 export interface ProductModelAttribute {
   id: string;
   model_id: string;
@@ -727,6 +739,7 @@ export interface ProductModelAttribute {
   unit_type?: string | null;
   allowed_values: string[];
   list_of_values?: string[];
+  validation_rules?: AttributeValidationRules | null;
 }
 
 export interface ProductModel {
