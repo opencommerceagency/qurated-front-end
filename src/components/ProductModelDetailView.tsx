@@ -26,14 +26,18 @@ interface ProductModelDetailViewProps {
   model: ProductModel;
   onBack: () => void;
   onModelUpdated: (updated: ProductModel) => void;
+  onArchiveClick?: () => void;
 }
 
 export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   model,
   onBack,
   onModelUpdated,
+  onArchiveClick,
 }) => {
   const isGlobal = model.merchant_id === null;
+  const isArchived = model.status === 'ARCHIVED';
+  const isReadOnly = isGlobal || isArchived;
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(model.name);
   const [description, setDescription] = useState(model.description ?? '');
@@ -43,7 +47,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   const [isSaving, setIsSaving] = useState(false);
 
   const startEditing = () => {
-    if (isGlobal) return;
+    if (isReadOnly) return;
     setName(model.name);
     setDescription(model.description ?? '');
     setNameError(undefined);
@@ -140,21 +144,33 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                 Active
               </StatusBadge>
             )}
-            {isGlobal ? (
+            {isReadOnly ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-well text-xs text-ink-600">
                 <Lock className="w-3.5 h-3.5" />
-                Global template (read-only)
+                {isGlobal ? 'Global template (read-only)' : 'Archived (read-only)'}
               </span>
             ) : (
               !isEditing && (
-                <button
-                  type="button"
-                  onClick={startEditing}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  Edit details
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={startEditing}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit details
+                  </button>
+                  {onArchiveClick && (
+                    <button
+                      type="button"
+                      onClick={onArchiveClick}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sage-200 bg-sage-50 hover:bg-sage-100 text-xs font-medium text-sage-800"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      Archive
+                    </button>
+                  )}
+                </>
               )
             )}
           </div>

@@ -740,6 +740,8 @@ export interface ProductModel {
   created_at?: string;
   updated_at?: string;
   attributes: ProductModelAttribute[];
+  linked_sources_count?: number;
+  linked_products_count?: number;
 }
 
 export interface CreateProductModelInput {
@@ -830,6 +832,27 @@ export async function updateProductModel(
 
   const data = await res.json();
   return (data?.model ?? data) as ProductModel;
+}
+
+export async function archiveProductModel(modelId: string): Promise<{
+  message: string;
+  id: string;
+  status: ProductModelStatus;
+}> {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models/${modelId}`, {
+    method: 'DELETE',
+    headers: buildSourceHeaders(false),
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  return (await res.json()) as {
+    message: string;
+    id: string;
+    status: ProductModelStatus;
+  };
 }
 
 export const DUMMY_SNAPSHOT: WorkspaceSnapshot = {
