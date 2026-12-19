@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { Card, PageHeader, StatusBadge } from '../components/ui';
+import { ArchiveModelModal } from '../components/ArchiveModelModal';
 import { ProductModelFormModal } from '../components/ProductModelFormModal';
 import { ProductModelDetailView } from '../components/ProductModelDetailView';
 import { Toast, ToastItem } from '../components/Toast';
@@ -69,6 +70,7 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
   const [query, setQuery] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState<ProductModel | null>(null);
+  const [archivingModel, setArchivingModel] = useState<ProductModel | null>(null);
   const [toast, setToast] = useState<ToastItem | null>(null);
 
   const showToast = (next: Omit<ToastItem, 'id'>) => {
@@ -106,7 +108,7 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
     return (
       <>
         <ProductModelDetailView
-          key={selectedModel.id}
+          key={`${selectedModel.id}-${selectedModel.status}`}
           model={selectedModel}
           onBack={() => setSelectedModel(null)}
           onModelUpdated={(updated) => {
@@ -116,6 +118,26 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
               variant: 'success',
               title: `Model "${updated.name}" updated`,
               description: 'Name and description saved.',
+            });
+          }}
+          onArchiveClick={() => setArchivingModel(selectedModel)}
+        />
+        <ArchiveModelModal
+          key={archivingModel?.id ?? 'archive-closed-detail'}
+          model={archivingModel}
+          onClose={() => setArchivingModel(null)}
+          onArchived={(archived) => {
+            setArchivingModel(null);
+            if (showArchived) {
+              setSelectedModel(archived);
+            } else {
+              setSelectedModel(null);
+            }
+            void refreshModels();
+            showToast({
+              variant: 'success',
+              title: `Model "${archived.name}" archived`,
+              description: 'It is now read-only and hidden from active workflows.',
             });
           }}
         />
@@ -269,8 +291,11 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
                   <th className="py-3 px-4 font-medium whitespace-nowrap">Current Version</th>
                   <th className="py-3 px-4 font-medium whitespace-nowrap">Status</th>
                   <th className="py-3 px-4 font-medium whitespace-nowrap">Attributes</th>
-                  <th className="py-3 px-5 font-medium text-right whitespace-nowrap">
+                  <th className="py-3 px-4 font-medium text-right whitespace-nowrap">
                     Last Updated
+                  </th>
+                  <th className="py-3 px-5 font-medium text-right whitespace-nowrap">
+                    Actions
                   </th>
                 </tr>
               </thead>
@@ -324,7 +349,7 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
                         {attrCount} {attrCount === 1 ? 'attribute' : 'attributes'}
                       </td>
 
-                      <td className="py-3.5 px-5 text-right font-mono text-[11px] text-ink-600 whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right font-mono text-[11px] text-ink-600 whitespace-nowrap">
                         <span
                           title={formatExactTime(lastUpdated)}
                           className="inline-flex items-center gap-1.5 cursor-help"
@@ -332,6 +357,27 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
                           <Calendar className="w-3.5 h-3.5 text-ink-400" />
                           {formatRelativeTime(lastUpdated)}
                         </span>
+                      </td>
+
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        {!isGlobal && model.status !== 'ARCHIVED' ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setArchivingModel(model);
+                            }}
+                            aria-label={`Archive ${model.name}`}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sage-200 bg-sage-50 hover:bg-sage-100 text-xs font-medium text-sage-800"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                            Archive
+                          </button>
+                        ) : (
+                          <span className="font-mono text-[11px] text-ink-400">
+                            Read-only
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -354,6 +400,21 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
             variant: 'success',
             title: `Model "${created.name}" created`,
             description: `Initialized at v${created.schema_version}.`,
+          });
+        }}
+      />
+
+      <ArchiveModelModal
+        key={archivingModel?.id ?? 'archive-closed-list'}
+        model={archivingModel}
+        onClose={() => setArchivingModel(null)}
+        onArchived={(archived) => {
+          setArchivingModel(null);
+          void refreshModels();
+          showToast({
+            variant: 'success',
+            title: `Model "${archived.name}" archived`,
+            description: 'It is now read-only and hidden from active workflows.',
           });
         }}
       />
