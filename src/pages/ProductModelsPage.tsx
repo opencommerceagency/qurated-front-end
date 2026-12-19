@@ -239,13 +239,17 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
       <Card className="overflow-hidden">
         <div className="px-5 py-4 border-b border-line flex flex-wrap items-center justify-between gap-4">
           <div className="relative w-80">
-            <Search className="w-4 h-4 text-ink-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search
+              aria-hidden="true"
+              className="w-4 h-4 text-ink-400 absolute left-3 top-1/2 -translate-y-1/2"
+            />
             <input
               type="text"
+              aria-label="Search product data models"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search models by name, description, or version..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-line bg-card text-ink-900 focus:outline-none focus:border-sage-600 focus-visible:ring-2 focus-visible:ring-sage-600"
             />
           </div>
           <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-ink-400">
@@ -322,7 +326,16 @@ export const ProductModelsPage: React.FC<ProductModelsPageProps> = ({
                     >
                       <td className="py-3.5 px-5 max-w-md">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-ink-900">{model.name}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectModel(model);
+                            }}
+                            className="text-left font-medium text-ink-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-600 rounded"
+                          >
+                            {model.name}
+                          </button>
                           {isGlobal && (
                             <span className="px-2 py-0.5 rounded bg-well border border-line font-mono text-[10px] text-ink-600">
                               Global template

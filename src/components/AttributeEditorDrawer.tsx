@@ -385,6 +385,7 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                   )
                 }
                 aria-invalid={Boolean(nameError)}
+                aria-describedby={nameError ? 'attr-name-error' : undefined}
                 className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
                   nameError
                     ? 'border-danger-200 focus:border-danger-700'
@@ -392,8 +393,11 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                 }`}
               />
               {nameError ? (
-                <p className="mt-1.5 text-[11px] text-danger-700 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3 shrink-0" />
+                <p
+                  id="attr-name-error"
+                  className="mt-1.5 text-[11px] text-danger-700 flex items-center gap-1"
+                >
+                  <AlertCircle aria-hidden="true" className="w-3 h-3 shrink-0" />
                   <span>{nameError}</span>
                 </p>
               ) : (
@@ -406,10 +410,14 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
 
             {/* Data Type */}
             <div>
-              <div className="text-xs font-medium text-ink-900 mb-2">
+              <div id="attr-datatype-label" className="text-xs font-medium text-ink-900 mb-2">
                 Data type <span className="text-danger-700">*</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div
+                role="group"
+                aria-labelledby="attr-datatype-label"
+                className="grid grid-cols-2 gap-2"
+              >
                 {DATA_TYPE_OPTIONS.map((opt) => {
                   const selected = dataType === opt.value;
                   return (
@@ -469,6 +477,9 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                   setDescriptionError(validateAttributeDescription(description))
                 }
                 aria-invalid={Boolean(descriptionError)}
+                aria-describedby={
+                  descriptionError ? 'attr-description-error' : undefined
+                }
                 className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none resize-none ${
                   descriptionError
                     ? 'border-danger-200 focus:border-danger-700'
@@ -476,8 +487,11 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                 }`}
               />
               {descriptionError && (
-                <p className="mt-1.5 text-[11px] text-danger-700 flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3 shrink-0" />
+                <p
+                  id="attr-description-error"
+                  className="mt-1.5 text-[11px] text-danger-700 flex items-center gap-1"
+                >
+                  <AlertCircle aria-hidden="true" className="w-3 h-3 shrink-0" />
                   <span>{descriptionError}</span>
                 </p>
               )}
@@ -486,10 +500,16 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
             {/* Required Toggle */}
             <div className="rounded-xl border border-line bg-well px-4 py-3 flex items-center justify-between gap-4">
               <div>
-                <div className="text-xs font-medium text-ink-900">
+                <div
+                  id="attr-required-label"
+                  className="text-xs font-medium text-ink-900"
+                >
                   Required attribute
                 </div>
-                <div className="text-[11px] text-ink-600 mt-0.5">
+                <div
+                  id="attr-required-desc"
+                  className="text-[11px] text-ink-600 mt-0.5"
+                >
                   {isRequired
                     ? 'Products missing this attribute will be flagged for review.'
                     : 'Optional — products can omit this field without failing.'}
@@ -499,7 +519,8 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                 type="button"
                 role="switch"
                 aria-checked={isRequired}
-                aria-label="Required attribute"
+                aria-labelledby="attr-required-label"
+                aria-describedby="attr-required-desc"
                 onClick={() => setIsRequired((prev) => !prev)}
                 className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
                   isRequired ? 'bg-sage-600' : 'bg-ink-400/40'

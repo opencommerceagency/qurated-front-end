@@ -167,6 +167,7 @@ export const ProductModelFormModal: React.FC<ProductModelFormModalProps> = ({
               onChange={(e) => handleNameChange(e.target.value)}
               onBlur={() => setNameError(validateModelName(name))}
               aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? 'model-name-error' : undefined}
               className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
                 nameError
                   ? 'border-danger-200 focus:border-danger-700'
@@ -174,8 +175,11 @@ export const ProductModelFormModal: React.FC<ProductModelFormModalProps> = ({
               }`}
             />
             {nameError && (
-              <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3 shrink-0" />
+              <p
+                id="model-name-error"
+                className="mt-1 text-[11px] text-danger-700 flex items-center gap-1"
+              >
+                <AlertCircle aria-hidden="true" className="w-3 h-3 shrink-0" />
                 <span>{nameError}</span>
               </p>
             )}
@@ -202,6 +206,9 @@ export const ProductModelFormModal: React.FC<ProductModelFormModalProps> = ({
               onChange={(e) => handleDescriptionChange(e.target.value)}
               onBlur={() => setDescriptionError(validateModelDescription(description))}
               aria-invalid={Boolean(descriptionError)}
+              aria-describedby={
+                descriptionError ? 'model-description-error' : undefined
+              }
               className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none resize-none ${
                 descriptionError
                   ? 'border-danger-200 focus:border-danger-700'
@@ -209,8 +216,11 @@ export const ProductModelFormModal: React.FC<ProductModelFormModalProps> = ({
               }`}
             />
             {descriptionError && (
-              <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3 shrink-0" />
+              <p
+                id="model-description-error"
+                className="mt-1 text-[11px] text-danger-700 flex items-center gap-1"
+              >
+                <AlertCircle aria-hidden="true" className="w-3 h-3 shrink-0" />
                 <span>{descriptionError}</span>
               </p>
             )}
