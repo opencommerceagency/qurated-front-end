@@ -721,6 +721,7 @@ export interface ProductModelAttribute {
   model_id: string;
   name: string;
   key: string;
+  description?: string | null;
   data_type: ProductModelAttributeDataType;
   is_required: boolean;
   unit_type?: string | null;

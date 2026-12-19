@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Archive,
@@ -9,9 +9,16 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { Card, PageHeader, StatusBadge } from './ui';
+import {
+  AttributeDraftValues,
+  AttributeEditorDrawer,
+} from './AttributeEditorDrawer';
 import {
   ProductModel,
   ProductModelAttribute,
@@ -26,12 +33,33 @@ import {
   validateModelName,
 } from '../utils/modelValidation';
 
+type AttributeDraftStatus = 'added' | 'modified' | 'removed';
+
+interface DraftAttribute extends ProductModelAttribute {
+  draftStatus?: AttributeDraftStatus;
+}
+
+function isSameAttributeDefinition(
+  a: ProductModelAttribute,
+  b: ProductModelAttribute
+): boolean {
+  return (
+    a.name === b.name &&
+    a.key === b.key &&
+    (a.description ?? null) === (b.description ?? null) &&
+    a.data_type === b.data_type &&
+    a.is_required === b.is_required &&
+    (a.unit_type ?? null) === (b.unit_type ?? null) &&
+    JSON.stringify(a.allowed_values ?? []) ===
+      JSON.stringify(b.allowed_values ?? [])
+  );
+}
+
 interface ProductModelDetailViewProps {
   model: ProductModel;
   onBack: () => void;
   onModelUpdated: (updated: ProductModel) => void;
   onArchiveClick?: () => void;
-  onAddAttributeClick?: () => void;
 }
 
 const DATA_TYPE_BADGE: Record<
@@ -106,7 +134,6 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   onBack,
   onModelUpdated,
   onArchiveClick,
-  onAddAttributeClick,
 }) => {
   const isGlobal = model.merchant_id === null;
   const isArchived = model.status === 'ARCHIVED';
@@ -119,18 +146,52 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const [attributes, setAttributes] = useState<ProductModelAttribute[]>(
+  const [savedAttributes, setSavedAttributes] = useState<ProductModelAttribute[]>(
+    model.attributes ?? []
+  );
+  const [attributes, setAttributes] = useState<DraftAttribute[]>(
     model.attributes ?? []
   );
   const [isLoadingAttributes, setIsLoadingAttributes] = useState(
     model.status !== 'ARCHIVED'
   );
   const [attributesError, setAttributesError] = useState<string | null>(null);
+  const [drawerState, setDrawerState] = useState<{
+    mode: 'add' | 'edit';
+    attribute: DraftAttribute | null;
+  } | null>(null);
+  const [removingAttribute, setRemovingAttribute] = useState<DraftAttribute | null>(
+    null
+  );
+
+  const draftCounts = useMemo(() => {
+    let added = 0;
+    let modified = 0;
+    let removed = 0;
+    for (const attr of attributes) {
+      if (attr.draftStatus === 'added') added += 1;
+      else if (attr.draftStatus === 'modified') modified += 1;
+      else if (attr.draftStatus === 'removed') removed += 1;
+    }
+    return { added, modified, removed, total: added + modified + removed };
+  }, [attributes]);
+
+  const hasUnsavedChanges = draftCounts.total > 0;
+
+  const activeDraftNames = useMemo(
+    () =>
+      attributes
+        .filter((attr) => attr.draftStatus !== 'removed')
+        .map((attr) => attr.name),
+    [attributes]
+  );
 
   const fetchAttributes = useCallback(
     async (signal?: AbortSignal) => {
       if (model.status === 'ARCHIVED') {
-        setAttributes(model.attributes ?? []);
+        const baseline = model.attributes ?? [];
+        setSavedAttributes(baseline);
+        setAttributes(baseline);
         setIsLoadingAttributes(false);
         setAttributesError(null);
         return;
@@ -141,6 +202,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
       try {
         const fetched = await listModelAttributes(model.id, { signal });
         if (!signal?.aborted) {
+          setSavedAttributes(fetched);
           setAttributes(fetched);
         }
       } catch (err) {
@@ -170,6 +232,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
     listModelAttributes(model.id, { signal: controller.signal })
       .then((fetched) => {
         if (!controller.signal.aborted) {
+          setSavedAttributes(fetched);
           setAttributes(fetched);
           setAttributesError(null);
         }
@@ -195,6 +258,101 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
 
     return () => controller.abort();
   }, [model.id, model.status]);
+
+  const handleOpenAddAttribute = () => {
+    if (isReadOnly) return;
+    setDrawerState({ mode: 'add', attribute: null });
+  };
+
+  const handleOpenEditAttribute = (attr: DraftAttribute) => {
+    if (isReadOnly || attr.draftStatus === 'removed') return;
+    setDrawerState({ mode: 'edit', attribute: attr });
+  };
+
+  const handleSaveDraftAttribute = (values: AttributeDraftValues) => {
+    if (!drawerState) return;
+
+    if (drawerState.mode === 'add') {
+      const nextAttr: DraftAttribute = {
+        id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        model_id: model.id,
+        name: values.name,
+        key: values.key,
+        description: values.description,
+        data_type: values.data_type,
+        is_required: values.is_required,
+        allowed_values: [],
+        draftStatus: 'added',
+      };
+      setAttributes((prev) => [...prev, nextAttr]);
+    } else if (drawerState.attribute) {
+      const targetId = drawerState.attribute.id;
+      const savedMatch = savedAttributes.find((item) => item.id === targetId);
+      setAttributes((prev) =>
+        prev.map((item) => {
+          if (item.id !== targetId) return item;
+          const updated: DraftAttribute = {
+            ...item,
+            name: values.name,
+            key: values.key,
+            description: values.description,
+            data_type: values.data_type,
+            is_required: values.is_required,
+          };
+          if (item.draftStatus === 'added') {
+            return { ...updated, draftStatus: 'added' };
+          }
+          const isModified = savedMatch
+            ? !isSameAttributeDefinition(savedMatch, updated)
+            : true;
+          return {
+            ...updated,
+            draftStatus: isModified ? 'modified' : undefined,
+          };
+        })
+      );
+    }
+
+    setDrawerState(null);
+  };
+
+  const handleConfirmRemoveAttribute = () => {
+    if (!removingAttribute) return;
+    if (removingAttribute.draftStatus === 'added') {
+      setAttributes((prev) =>
+        prev.filter((item) => item.id !== removingAttribute.id)
+      );
+    } else {
+      setAttributes((prev) =>
+        prev.map((item) =>
+          item.id === removingAttribute.id
+            ? { ...item, draftStatus: 'removed' }
+            : item
+        )
+      );
+    }
+    setRemovingAttribute(null);
+  };
+
+  const handleRestoreRemovedAttribute = (attrId: string) => {
+    const savedMatch = savedAttributes.find((item) => item.id === attrId);
+    setAttributes((prev) =>
+      prev.map((item) => {
+        if (item.id !== attrId) return item;
+        const isModified = savedMatch
+          ? !isSameAttributeDefinition(savedMatch, item)
+          : false;
+        return {
+          ...item,
+          draftStatus: isModified ? 'modified' : undefined,
+        };
+      })
+    );
+  };
+
+  const handleDiscardDraft = () => {
+    setAttributes(savedAttributes);
+  };
 
   const startEditing = () => {
     if (isReadOnly) return;
@@ -473,7 +631,12 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => void fetchAttributes()}
-                disabled={isLoadingAttributes}
+                disabled={isLoadingAttributes || hasUnsavedChanges}
+                title={
+                  hasUnsavedChanges
+                    ? 'Discard draft changes before refreshing from B2'
+                    : 'Refresh attributes from B2'
+                }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 disabled:opacity-50"
               >
                 <RefreshCw
@@ -484,18 +647,46 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                 Refresh
               </button>
             )}
-            {!isReadOnly && onAddAttributeClick && (
+            {!isReadOnly && (
               <button
                 type="button"
-                onClick={onAddAttributeClick}
+                onClick={handleOpenAddAttribute}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add attribute
+                Add Attribute
               </button>
             )}
           </div>
         </div>
+
+        {hasUnsavedChanges && (
+          <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">Unsaved draft changes</span>
+              <span className="font-mono text-[11px] text-amber-800">
+                {[
+                  draftCounts.added > 0 ? `${draftCounts.added} added` : null,
+                  draftCounts.modified > 0 ? `${draftCounts.modified} edited` : null,
+                  draftCounts.removed > 0 ? `${draftCounts.removed} removed` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              <span className="text-amber-800">
+                — Changes stay in your local draft until published as v{model.schema_version + 1}.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-card hover:bg-amber-100 text-[11px] font-medium text-amber-900"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Discard draft
+            </button>
+          </div>
+        )}
 
         {attributesError && (
           <div
@@ -549,14 +740,14 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                 ? 'This read-only model currently has no attributes.'
                 : 'Add your first attribute to define field names, data types, and validation rules for this model.'}
             </p>
-            {!isReadOnly && onAddAttributeClick && (
+            {!isReadOnly && (
               <button
                 type="button"
-                onClick={onAddAttributeClick}
+                onClick={handleOpenAddAttribute}
                 className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-[#1D2621] text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add your first attribute
+                Add Attribute
               </button>
             )}
           </div>
@@ -568,21 +759,65 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                   <th className="py-3 px-6 font-medium">Attribute Name</th>
                   <th className="py-3 px-4 font-medium">Data Type</th>
                   <th className="py-3 px-4 font-medium">Requirement</th>
-                  <th className="py-3 px-6 font-medium">Validation Rules</th>
+                  <th className="py-3 px-4 font-medium">Validation Rules</th>
+                  {!isReadOnly && (
+                    <th className="py-3 px-6 font-medium text-right">Actions</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-line text-xs">
                 {attributes.map((attr) => {
                   const typeBadge = getDataTypeBadge(attr.data_type);
                   const rules = formatValidationRulesSummary(attr);
+                  const isRemoved = attr.draftStatus === 'removed';
+                  const rowTone =
+                    attr.draftStatus === 'added'
+                      ? 'bg-sage-50/70'
+                      : attr.draftStatus === 'modified'
+                        ? 'bg-amber-50/70'
+                        : isRemoved
+                          ? 'bg-danger-50/60 opacity-75'
+                          : 'hover:bg-well/40';
 
                   return (
-                    <tr key={attr.id} className="hover:bg-well/40 transition-colors">
+                    <tr
+                      key={attr.id}
+                      onClick={() => handleOpenEditAttribute(attr)}
+                      className={`transition-colors ${rowTone} ${
+                        !isReadOnly && !isRemoved ? 'cursor-pointer' : ''
+                      }`}
+                    >
                       <td className="py-3.5 px-6">
-                        <div className="font-medium text-ink-900">{attr.name}</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`font-medium ${
+                              isRemoved
+                                ? 'line-through text-ink-400'
+                                : 'text-ink-900'
+                            }`}
+                          >
+                            {attr.name}
+                          </span>
+                          {attr.draftStatus === 'added' && (
+                            <StatusBadge variant="success">Added</StatusBadge>
+                          )}
+                          {attr.draftStatus === 'modified' && (
+                            <StatusBadge variant="warning">Modified</StatusBadge>
+                          )}
+                          {attr.draftStatus === 'removed' && (
+                            <StatusBadge variant="danger">
+                              Pending removal
+                            </StatusBadge>
+                          )}
+                        </div>
                         <div className="font-mono text-[11px] text-ink-400 mt-0.5">
                           {attr.key}
                         </div>
+                        {attr.description && (
+                          <div className="text-[11px] text-ink-600 mt-0.5 max-w-sm">
+                            {attr.description}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <StatusBadge variant={typeBadge.variant}>
@@ -595,11 +830,47 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                         </StatusBadge>
                       </td>
                       <td
-                        className="py-3.5 px-6 text-ink-600 max-w-md"
+                        className="py-3.5 px-4 text-ink-600 max-w-md"
                         title={rules.title}
                       >
                         <span className="text-xs">{rules.summary}</span>
                       </td>
+                      {!isReadOnly && (
+                        <td
+                          className="py-3.5 px-6 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {isRemoved ? (
+                            <button
+                              type="button"
+                              onClick={() => handleRestoreRemovedAttribute(attr.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Restore
+                            </button>
+                          ) : (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditAttribute(attr)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRemovingAttribute(attr)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-danger-200 bg-danger-50 hover:bg-danger-100 text-xs font-medium text-danger-700"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Remove
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -608,6 +879,89 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
           </div>
         ) : null}
       </Card>
+
+      <AttributeEditorDrawer
+        key={
+          drawerState
+            ? `${drawerState.mode}-${drawerState.attribute?.id ?? 'new'}`
+            : 'attr-drawer-closed'
+        }
+        isOpen={Boolean(drawerState)}
+        mode={drawerState?.mode ?? 'add'}
+        initialAttribute={drawerState?.attribute ?? null}
+        existingAttributeNames={activeDraftNames}
+        onClose={() => setDrawerState(null)}
+        onSave={handleSaveDraftAttribute}
+      />
+
+      {removingAttribute && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 backdrop-blur-[1px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="remove-attr-modal-title"
+          onClick={() => setRemovingAttribute(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-line bg-card shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-line flex items-start justify-between gap-4">
+              <div>
+                <div className="font-mono text-[10px] tracking-[0.12em] uppercase text-danger-700">
+                  Confirm Attribute Removal
+                </div>
+                <h2
+                  id="remove-attr-modal-title"
+                  className="font-serif text-xl text-ink-900 mt-0.5"
+                >
+                  Remove &ldquo;{removingAttribute.name}&rdquo;?
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRemovingAttribute(null)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-ink-400 hover:text-ink-900 hover:bg-well"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-3 text-xs text-ink-600 leading-relaxed">
+              <p>
+                Removing this attribute updates your{' '}
+                <strong className="text-ink-900">unsaved draft</strong>.
+              </p>
+              <p>
+                {removingAttribute.draftStatus === 'added'
+                  ? 'This attribute has not been published yet and will be removed from your draft immediately.'
+                  : `Removal takes effect in the next model version (v${
+                      model.schema_version + 1
+                    }) once you commit your draft changes. Existing historical versions remain unchanged.`}
+              </p>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRemovingAttribute(null)}
+                  className="px-3.5 py-2 rounded-xl border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmRemoveAttribute}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-danger-700 hover:bg-danger-800 text-white text-xs font-semibold transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove attribute
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
