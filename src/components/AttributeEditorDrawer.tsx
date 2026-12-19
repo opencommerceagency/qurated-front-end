@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Check, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   AttributeValidationRules,
   NumberFormatOption,
@@ -11,9 +19,11 @@ import {
   ATTRIBUTE_NAME_MAX_LENGTH,
   NumberRuleErrors,
   TextRuleErrors,
+  isDuplicateChoiceOption,
   slugifyAttributeKey,
   validateAttributeDescription,
   validateAttributeName,
+  validateChoiceOptions,
   validateNumberRules,
   validateTextRules,
 } from '../utils/modelValidation';
@@ -24,6 +34,7 @@ export interface AttributeDraftValues {
   data_type: ProductModelAttributeDataType;
   description: string | null;
   is_required: boolean;
+  allowed_values: string[];
   validation_rules: AttributeValidationRules | null;
 }
 
@@ -108,6 +119,23 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
         ? 'false'
         : 'none'
   );
+  const [choiceOptions, setChoiceOptions] = useState<string[]>(() => {
+    const existing =
+      initialAttribute?.allowed_values?.length
+        ? initialAttribute.allowed_values
+        : initialAttribute?.list_of_values ?? [];
+    return [...existing];
+  });
+  const [newOptionInput, setNewOptionInput] = useState('');
+  const [newOptionError, setNewOptionError] = useState<string | undefined>(
+    undefined
+  );
+  const [choiceOptionsError, setChoiceOptionsError] = useState<
+    string | undefined
+  >(undefined);
+  const [allowMultiple, setAllowMultiple] = useState<boolean>(
+    Boolean(initialRules?.allow_multiple)
+  );
 
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [descriptionError, setDescriptionError] = useState<string | undefined>(
@@ -132,6 +160,56 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
     mode === 'edit' && initialAttribute?.key && name.trim() === initialAttribute.name.trim()
       ? initialAttribute.key
       : slugifyAttributeKey(name);
+
+  const handleAddChoiceOption = () => {
+    const trimmed = newOptionInput.trim();
+    if (!trimmed) {
+      setNewOptionError('Enter a non-empty option value.');
+      return;
+    }
+    if (isDuplicateChoiceOption(trimmed, choiceOptions)) {
+      setNewOptionError(`"${trimmed}" is already in the options list.`);
+      return;
+    }
+    const next = [...choiceOptions, trimmed];
+    setChoiceOptions(next);
+    setNewOptionInput('');
+    setNewOptionError(undefined);
+    setChoiceOptionsError(undefined);
+  };
+
+  const handleUpdateChoiceOption = (index: number, nextValue: string) => {
+    const next = choiceOptions.map((item, idx) =>
+      idx === index ? nextValue : item
+    );
+    setChoiceOptions(next);
+    if (choiceOptionsError) {
+      setChoiceOptionsError(validateChoiceOptions(next));
+    }
+  };
+
+  const handleMoveChoiceOption = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= choiceOptions.length) return;
+    setChoiceOptions((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
+  };
+
+  const handleRemoveChoiceOption = (index: number) => {
+    const next = choiceOptions.filter((_, idx) => idx !== index);
+    setChoiceOptions(next);
+    if (next.length === 0) {
+      setChoiceOptionsError(
+        'At least one non-empty option is required for Choice attributes.'
+      );
+    } else {
+      setChoiceOptionsError(validateChoiceOptions(next));
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,6 +266,27 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
           default_value: booleanDefault === 'true',
         };
       }
+    } else if (dataType === 'list_of_values') {
+      const trimmedOptions = choiceOptions.map((opt) => opt.trim()).filter(Boolean);
+      const optionsErr = validateChoiceOptions(choiceOptions);
+      setChoiceOptionsError(optionsErr);
+      if (optionsErr) return;
+
+      if (allowMultiple) {
+        validationRules = { allow_multiple: true };
+      }
+
+      const trimmedDesc = description.trim();
+      onSave({
+        name: name.trim(),
+        key: derivedKey,
+        data_type: dataType,
+        description: trimmedDesc ? trimmedDesc : null,
+        is_required: isRequired,
+        allowed_values: trimmedOptions,
+        validation_rules: validationRules,
+      });
+      return;
     }
 
     const trimmedDesc = description.trim();
@@ -197,6 +296,7 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
       data_type: dataType,
       description: trimmedDesc ? trimmedDesc : null,
       is_required: isRequired,
+      allowed_values: [],
       validation_rules: validationRules,
     });
   };
@@ -701,6 +801,186 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {dataType === 'list_of_values' && (
+              <div className="rounded-xl border border-line bg-well/60 p-4 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
+                    Choice options <span className="text-danger-700">*</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-ink-400">
+                    {choiceOptions.length} option{choiceOptions.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                {/* Single vs Multi-select */}
+                <div>
+                  <div className="text-xs font-medium text-ink-900 mb-1.5">
+                    Selection mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { value: false, label: 'Single select' },
+                      { value: true, label: 'Multi-select' },
+                    ].map((opt) => {
+                      const selected = allowMultiple === opt.value;
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setAllowMultiple(opt.value)}
+                          aria-pressed={selected}
+                          className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                            selected
+                              ? 'border-sage-600 bg-sage-50 text-ink-900'
+                              : 'border-line bg-card hover:bg-well text-ink-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Add option input */}
+                <div>
+                  <label
+                    htmlFor="choice-new-option"
+                    className="block text-xs font-medium text-ink-900 mb-1.5"
+                  >
+                    Add allowed value
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="choice-new-option"
+                      type="text"
+                      value={newOptionInput}
+                      placeholder="e.g., Small, Medium, Large"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewOptionInput(val);
+                        if (
+                          val.trim() &&
+                          isDuplicateChoiceOption(val, choiceOptions)
+                        ) {
+                          setNewOptionError(
+                            `"${val.trim()}" is already in the options list.`
+                          );
+                        } else {
+                          setNewOptionError(undefined);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddChoiceOption();
+                        }
+                      }}
+                      aria-invalid={Boolean(newOptionError)}
+                      className={`flex-1 px-3 py-1.5 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                        newOptionError
+                          ? 'border-danger-200 focus:border-danger-700'
+                          : 'border-line focus:border-sage-600'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddChoiceOption}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add
+                    </button>
+                  </div>
+                  {newOptionError && (
+                    <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{newOptionError}</span>
+                    </p>
+                  )}
+                </div>
+
+                {/* Options List */}
+                {choiceOptions.length > 0 && (
+                  <div className="space-y-2">
+                    {choiceOptions.map((opt, idx) => {
+                      const isDup = isDuplicateChoiceOption(
+                        opt,
+                        choiceOptions,
+                        idx
+                      );
+                      const isEmpty = !opt.trim();
+                      return (
+                        <div key={idx} className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={opt}
+                              aria-label={`Option ${idx + 1}`}
+                              onChange={(e) =>
+                                handleUpdateChoiceOption(idx, e.target.value)
+                              }
+                              aria-invalid={isDup || isEmpty}
+                              className={`flex-1 px-2.5 py-1.5 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                                isDup || isEmpty
+                                  ? 'border-danger-200 focus:border-danger-700'
+                                  : 'border-line focus:border-sage-600'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleMoveChoiceOption(idx, -1)}
+                              disabled={idx === 0}
+                              aria-label={`Move option ${idx + 1} up`}
+                              className="p-1.5 rounded-lg border border-line bg-card hover:bg-well text-ink-600 disabled:opacity-35"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveChoiceOption(idx, 1)}
+                              disabled={idx === choiceOptions.length - 1}
+                              aria-label={`Move option ${idx + 1} down`}
+                              className="p-1.5 rounded-lg border border-line bg-card hover:bg-well text-ink-600 disabled:opacity-35"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveChoiceOption(idx)}
+                              aria-label={`Remove option ${idx + 1}`}
+                              className="p-1.5 rounded-lg border border-danger-200 bg-danger-50 hover:bg-danger-100 text-danger-700"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                          {isDup && (
+                            <p className="text-[11px] text-danger-700 flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
+                              <span>Duplicate option value.</span>
+                            </p>
+                          )}
+                          {isEmpty && (
+                            <p className="text-[11px] text-danger-700 flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
+                              <span>Option cannot be empty.</span>
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {choiceOptionsError && (
+                  <p className="text-[11px] text-danger-700 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3 shrink-0" />
+                    <span>{choiceOptionsError}</span>
+                  </p>
+                )}
               </div>
             )}
           </div>

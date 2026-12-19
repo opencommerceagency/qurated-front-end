@@ -726,6 +726,7 @@ export interface AttributeValidationRules {
   min_value?: number | null;
   max_value?: number | null;
   default_value?: boolean | null;
+  allow_multiple?: boolean | null;
 }
 
 export interface ProductModelAttribute {
