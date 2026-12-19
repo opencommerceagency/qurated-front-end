@@ -51,7 +51,9 @@ function isSameAttributeDefinition(
     a.is_required === b.is_required &&
     (a.unit_type ?? null) === (b.unit_type ?? null) &&
     JSON.stringify(a.allowed_values ?? []) ===
-      JSON.stringify(b.allowed_values ?? [])
+      JSON.stringify(b.allowed_values ?? []) &&
+    JSON.stringify(a.validation_rules ?? null) ===
+      JSON.stringify(b.validation_rules ?? null)
   );
 }
 
@@ -102,10 +104,34 @@ function formatValidationRulesSummary(attr: ProductModelAttribute): {
     parts.push(`Options: ${preview}${extra}`);
   }
 
-  if (attr.data_type === 'integer' || String(attr.data_type) === 'number') {
-    parts.push('Numeric value');
+  const rules = attr.validation_rules;
+
+  if (attr.data_type === 'string') {
+    if (rules?.min_length !== undefined && rules?.min_length !== null) {
+      parts.push(`Min len: ${rules.min_length}`);
+    }
+    if (rules?.max_length !== undefined && rules?.max_length !== null) {
+      parts.push(`Max len: ${rules.max_length}`);
+    }
+    if (rules?.pattern) {
+      parts.push(`Regex: ${rules.pattern}`);
+    }
+  } else if (attr.data_type === 'integer' || String(attr.data_type) === 'number') {
+    parts.push(rules?.number_format === 'decimal' ? 'Decimal' : 'Whole number');
+    if (rules?.min_value !== undefined && rules?.min_value !== null) {
+      parts.push(`Min: ${rules.min_value}`);
+    }
+    if (rules?.max_value !== undefined && rules?.max_value !== null) {
+      parts.push(`Max: ${rules.max_value}`);
+    }
   } else if (attr.data_type === 'boolean') {
-    parts.push('True or False');
+    if (rules?.default_value === true) {
+      parts.push('Default: True');
+    } else if (rules?.default_value === false) {
+      parts.push('Default: False');
+    } else {
+      parts.push('True or False');
+    }
   }
 
   if (attr.unit_type?.trim()) {
@@ -282,6 +308,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
         data_type: values.data_type,
         is_required: values.is_required,
         allowed_values: [],
+        validation_rules: values.validation_rules,
         draftStatus: 'added',
       };
       setAttributes((prev) => [...prev, nextAttr]);
@@ -298,6 +325,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
             description: values.description,
             data_type: values.data_type,
             is_required: values.is_required,
+            validation_rules: values.validation_rules,
           };
           if (item.draftStatus === 'added') {
             return { ...updated, draftStatus: 'added' };

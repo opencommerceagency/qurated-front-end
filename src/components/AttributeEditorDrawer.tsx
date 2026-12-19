@@ -1,15 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Check, X } from 'lucide-react';
 import {
+  AttributeValidationRules,
+  NumberFormatOption,
   ProductModelAttribute,
   ProductModelAttributeDataType,
 } from '../services/api';
 import {
   ATTRIBUTE_DESCRIPTION_MAX_LENGTH,
   ATTRIBUTE_NAME_MAX_LENGTH,
+  NumberRuleErrors,
+  TextRuleErrors,
   slugifyAttributeKey,
   validateAttributeDescription,
   validateAttributeName,
+  validateNumberRules,
+  validateTextRules,
 } from '../utils/modelValidation';
 
 export interface AttributeDraftValues {
@@ -18,6 +24,7 @@ export interface AttributeDraftValues {
   data_type: ProductModelAttributeDataType;
   description: string | null;
   is_required: boolean;
+  validation_rules: AttributeValidationRules | null;
 }
 
 interface AttributeEditorDrawerProps {
@@ -69,10 +76,45 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
   const [isRequired, setIsRequired] = useState(
     initialAttribute?.is_required ?? false
   );
+  const initialRules = initialAttribute?.validation_rules;
+  const [minLength, setMinLength] = useState(
+    initialRules?.min_length !== undefined && initialRules?.min_length !== null
+      ? String(initialRules.min_length)
+      : ''
+  );
+  const [maxLength, setMaxLength] = useState(
+    initialRules?.max_length !== undefined && initialRules?.max_length !== null
+      ? String(initialRules.max_length)
+      : ''
+  );
+  const [pattern, setPattern] = useState(initialRules?.pattern ?? '');
+  const [numberFormat, setNumberFormat] = useState<NumberFormatOption>(
+    initialRules?.number_format ?? 'integer'
+  );
+  const [minValue, setMinValue] = useState(
+    initialRules?.min_value !== undefined && initialRules?.min_value !== null
+      ? String(initialRules.min_value)
+      : ''
+  );
+  const [maxValue, setMaxValue] = useState(
+    initialRules?.max_value !== undefined && initialRules?.max_value !== null
+      ? String(initialRules.max_value)
+      : ''
+  );
+  const [booleanDefault, setBooleanDefault] = useState<'none' | 'true' | 'false'>(
+    initialRules?.default_value === true
+      ? 'true'
+      : initialRules?.default_value === false
+        ? 'false'
+        : 'none'
+  );
+
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   const [descriptionError, setDescriptionError] = useState<string | undefined>(
     undefined
   );
+  const [textRuleErrors, setTextRuleErrors] = useState<TextRuleErrors>({});
+  const [numberRuleErrors, setNumberRuleErrors] = useState<NumberRuleErrors>({});
 
   useEffect(() => {
     if (!isOpen) return;
@@ -105,6 +147,49 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
 
     if (nextNameErr || nextDescErr) return;
 
+    let validationRules: AttributeValidationRules | null = null;
+
+    if (dataType === 'string') {
+      const errors = validateTextRules(minLength, maxLength, pattern);
+      setTextRuleErrors(errors);
+      if (errors.minLength || errors.maxLength || errors.pattern) return;
+
+      const parsedMin = minLength.trim() ? Number(minLength.trim()) : undefined;
+      const parsedMax = maxLength.trim() ? Number(maxLength.trim()) : undefined;
+      const trimmedPattern = pattern.trim();
+
+      if (
+        parsedMin !== undefined ||
+        parsedMax !== undefined ||
+        trimmedPattern !== ''
+      ) {
+        validationRules = {
+          ...(parsedMin !== undefined ? { min_length: parsedMin } : {}),
+          ...(parsedMax !== undefined ? { max_length: parsedMax } : {}),
+          ...(trimmedPattern !== '' ? { pattern: trimmedPattern } : {}),
+        };
+      }
+    } else if (dataType === 'integer') {
+      const errors = validateNumberRules(minValue, maxValue, numberFormat);
+      setNumberRuleErrors(errors);
+      if (errors.minValue || errors.maxValue) return;
+
+      const parsedMin = minValue.trim() ? Number(minValue.trim()) : undefined;
+      const parsedMax = maxValue.trim() ? Number(maxValue.trim()) : undefined;
+
+      validationRules = {
+        number_format: numberFormat,
+        ...(parsedMin !== undefined ? { min_value: parsedMin } : {}),
+        ...(parsedMax !== undefined ? { max_value: parsedMax } : {}),
+      };
+    } else if (dataType === 'boolean') {
+      if (booleanDefault !== 'none') {
+        validationRules = {
+          default_value: booleanDefault === 'true',
+        };
+      }
+    }
+
     const trimmedDesc = description.trim();
     onSave({
       name: name.trim(),
@@ -112,6 +197,7 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
       data_type: dataType,
       description: trimmedDesc ? trimmedDesc : null,
       is_required: isRequired,
+      validation_rules: validationRules,
     });
   };
 
@@ -326,6 +412,297 @@ export const AttributeEditorDrawer: React.FC<AttributeEditorDrawerProps> = ({
                 />
               </button>
             </div>
+
+            {/* Type-Specific Validation Rules */}
+            {dataType === 'string' && (
+              <div className="rounded-xl border border-line bg-well/60 p-4 space-y-4">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
+                  Text validation rules
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="attr-min-length"
+                      className="block text-xs font-medium text-ink-900 mb-1"
+                    >
+                      Min length
+                    </label>
+                    <input
+                      id="attr-min-length"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={minLength}
+                      placeholder="0"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMinLength(val);
+                        if (textRuleErrors.minLength || textRuleErrors.maxLength) {
+                          setTextRuleErrors(validateTextRules(val, maxLength, pattern));
+                        }
+                      }}
+                      onBlur={() =>
+                        setTextRuleErrors(validateTextRules(minLength, maxLength, pattern))
+                      }
+                      aria-invalid={Boolean(textRuleErrors.minLength)}
+                      className={`w-full px-3 py-1.5 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                        textRuleErrors.minLength
+                          ? 'border-danger-200 focus:border-danger-700'
+                          : 'border-line focus:border-sage-600'
+                      }`}
+                    />
+                    {textRuleErrors.minLength && (
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{textRuleErrors.minLength}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="attr-max-length"
+                      className="block text-xs font-medium text-ink-900 mb-1"
+                    >
+                      Max length
+                    </label>
+                    <input
+                      id="attr-max-length"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={maxLength}
+                      placeholder="No limit"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMaxLength(val);
+                        if (textRuleErrors.maxLength) {
+                          setTextRuleErrors(validateTextRules(minLength, val, pattern));
+                        }
+                      }}
+                      onBlur={() =>
+                        setTextRuleErrors(validateTextRules(minLength, maxLength, pattern))
+                      }
+                      aria-invalid={Boolean(textRuleErrors.maxLength)}
+                      className={`w-full px-3 py-1.5 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                        textRuleErrors.maxLength
+                          ? 'border-danger-200 focus:border-danger-700'
+                          : 'border-line focus:border-sage-600'
+                      }`}
+                    />
+                    {textRuleErrors.maxLength && (
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{textRuleErrors.maxLength}</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="attr-pattern-input"
+                    className="block text-xs font-medium text-ink-900 mb-1"
+                  >
+                    Pattern / Regex{' '}
+                    <span className="text-ink-400 font-normal">(optional)</span>
+                  </label>
+                  <input
+                    id="attr-pattern-input"
+                    type="text"
+                    value={pattern}
+                    placeholder="e.g., ^[A-Z]{2}-[0-9]{4}$"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPattern(val);
+                      if (textRuleErrors.pattern) {
+                        setTextRuleErrors(validateTextRules(minLength, maxLength, val));
+                      }
+                    }}
+                    onBlur={() =>
+                      setTextRuleErrors(validateTextRules(minLength, maxLength, pattern))
+                    }
+                    aria-invalid={Boolean(textRuleErrors.pattern)}
+                    className={`w-full px-3 py-1.5 text-xs font-mono rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                      textRuleErrors.pattern
+                        ? 'border-danger-200 focus:border-danger-700'
+                        : 'border-line focus:border-sage-600'
+                    }`}
+                  />
+                  {textRuleErrors.pattern && (
+                    <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{textRuleErrors.pattern}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {dataType === 'integer' && (
+              <div className="rounded-xl border border-line bg-well/60 p-4 space-y-4">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
+                  Number validation rules
+                </div>
+
+                <div>
+                  <div className="text-xs font-medium text-ink-900 mb-1.5">
+                    Number format
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { value: 'integer', label: 'Whole number' },
+                        { value: 'decimal', label: 'Decimal' },
+                      ] as const
+                    ).map((opt) => {
+                      const selected = numberFormat === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setNumberFormat(opt.value);
+                            setNumberRuleErrors(
+                              validateNumberRules(minValue, maxValue, opt.value)
+                            );
+                          }}
+                          aria-pressed={selected}
+                          className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                            selected
+                              ? 'border-sage-600 bg-sage-50 text-ink-900'
+                              : 'border-line bg-card hover:bg-well text-ink-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="attr-min-value"
+                      className="block text-xs font-medium text-ink-900 mb-1"
+                    >
+                      Min value
+                    </label>
+                    <input
+                      id="attr-min-value"
+                      type="number"
+                      step={numberFormat === 'integer' ? 1 : 'any'}
+                      value={minValue}
+                      placeholder="No min"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMinValue(val);
+                        if (numberRuleErrors.minValue || numberRuleErrors.maxValue) {
+                          setNumberRuleErrors(
+                            validateNumberRules(val, maxValue, numberFormat)
+                          );
+                        }
+                      }}
+                      onBlur={() =>
+                        setNumberRuleErrors(
+                          validateNumberRules(minValue, maxValue, numberFormat)
+                        )
+                      }
+                      aria-invalid={Boolean(numberRuleErrors.minValue)}
+                      className={`w-full px-3 py-1.5 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                        numberRuleErrors.minValue
+                          ? 'border-danger-200 focus:border-danger-700'
+                          : 'border-line focus:border-sage-600'
+                      }`}
+                    />
+                    {numberRuleErrors.minValue && (
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{numberRuleErrors.minValue}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="attr-max-value"
+                      className="block text-xs font-medium text-ink-900 mb-1"
+                    >
+                      Max value
+                    </label>
+                    <input
+                      id="attr-max-value"
+                      type="number"
+                      step={numberFormat === 'integer' ? 1 : 'any'}
+                      value={maxValue}
+                      placeholder="No max"
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMaxValue(val);
+                        if (numberRuleErrors.maxValue) {
+                          setNumberRuleErrors(
+                            validateNumberRules(minValue, val, numberFormat)
+                          );
+                        }
+                      }}
+                      onBlur={() =>
+                        setNumberRuleErrors(
+                          validateNumberRules(minValue, maxValue, numberFormat)
+                        )
+                      }
+                      aria-invalid={Boolean(numberRuleErrors.maxValue)}
+                      className={`w-full px-3 py-1.5 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
+                        numberRuleErrors.maxValue
+                          ? 'border-danger-200 focus:border-danger-700'
+                          : 'border-line focus:border-sage-600'
+                      }`}
+                    />
+                    {numberRuleErrors.maxValue && (
+                      <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{numberRuleErrors.maxValue}</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {dataType === 'boolean' && (
+              <div className="rounded-xl border border-line bg-well/60 p-4 space-y-3">
+                <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-400">
+                  True / False default value
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { value: 'none', label: 'None' },
+                      { value: 'true', label: 'True' },
+                      { value: 'false', label: 'False' },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = booleanDefault === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setBooleanDefault(opt.value)}
+                        aria-pressed={selected}
+                        className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                          selected
+                            ? 'border-sage-600 bg-sage-50 text-ink-900'
+                            : 'border-line bg-card hover:bg-well text-ink-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-line flex items-center justify-between gap-2">
