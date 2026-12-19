@@ -759,6 +759,25 @@ export interface ProductModel {
   linked_products_count?: number;
 }
 
+export interface ProductModelAttributeInput {
+  name: string;
+  key?: string;
+  description?: string | null;
+  data_type: ProductModelAttributeDataType;
+  is_required?: boolean;
+  unit_type?: string | null;
+  allowed_values?: string[];
+  list_of_values?: string[];
+  validation_rules?: AttributeValidationRules | null;
+}
+
+export interface ProductModelVersion {
+  version: number;
+  snapshot?: ProductModel | null;
+  created_at?: string;
+  created_by?: string | null;
+}
+
 export interface CreateProductModelInput {
   name: string;
   description?: string | null;
@@ -768,6 +787,7 @@ export interface UpdateProductModelInput {
   name?: string;
   description?: string | null;
   status?: ProductModelStatus;
+  attributes?: ProductModelAttributeInput[];
 }
 
 export async function listProductModels(options?: {
@@ -832,6 +852,26 @@ export async function listModelAttributes(
   const data = await res.json();
   if (Array.isArray(data)) return data as ProductModelAttribute[];
   if (Array.isArray(data?.attributes)) return data.attributes as ProductModelAttribute[];
+  return [];
+}
+
+export async function listProductModelVersions(
+  modelId: string,
+  options?: { signal?: AbortSignal }
+): Promise<ProductModelVersion[]> {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models/${modelId}/versions`, {
+    method: 'GET',
+    headers: buildSourceHeaders(false),
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  if (Array.isArray(data)) return data as ProductModelVersion[];
+  if (Array.isArray(data?.versions)) return data.versions as ProductModelVersion[];
   return [];
 }
 
