@@ -772,10 +772,35 @@ export interface ProductModelAttributeInput {
 }
 
 export interface ProductModelVersion {
+  id?: string;
   version: number;
   snapshot?: ProductModel | null;
   created_at?: string;
   created_by?: string | null;
+}
+
+export interface ModelUsageSource {
+  id: string;
+  name: string;
+  protocol?: string;
+  status?: string;
+  model_version?: number | null;
+}
+
+export interface ModelUsageProduct {
+  id: string;
+  name?: string | null;
+  supplier_sku?: string | null;
+  state?: string | null;
+  model_version_id?: string | null;
+  model_version?: number | null;
+}
+
+export interface ProductModelUsage {
+  sources: ModelUsageSource[];
+  products: ModelUsageProduct[];
+  sourceCount: number;
+  productCount: number;
 }
 
 export interface CreateProductModelInput {
@@ -873,6 +898,118 @@ export async function listProductModelVersions(
   if (Array.isArray(data)) return data as ProductModelVersion[];
   if (Array.isArray(data?.versions)) return data.versions as ProductModelVersion[];
   return [];
+}
+
+interface RawProductSummary {
+  id: string;
+  name?: string | null;
+  supplier_sku?: string | null;
+  state?: string | null;
+  model_id?: string | null;
+  model_version_id?: string | null;
+  model_version?: number | null;
+}
+
+export async function getProductModelUsage(
+  modelId: string,
+  options?: {
+    versions?: ProductModelVersion[];
+    signal?: AbortSignal;
+  }
+): Promise<ProductModelUsage> {
+  const usageRes = await fetchWithTimeout(`${API_BASE_URL}/models/${modelId}/usage`, {
+    method: 'GET',
+    headers: buildSourceHeaders(false),
+    signal: options?.signal,
+  });
+
+  if (usageRes.ok) {
+    const data = await usageRes.json();
+    const sources: ModelUsageSource[] = Array.isArray(data?.sources)
+      ? data.sources
+      : [];
+    const products: ModelUsageProduct[] = Array.isArray(data?.products)
+      ? data.products
+      : [];
+    return {
+      sources,
+      products,
+      sourceCount:
+        typeof data?.source_count === 'number'
+          ? data.source_count
+          : sources.length,
+      productCount:
+        typeof data?.product_count === 'number'
+          ? data.product_count
+          : products.length,
+    };
+  }
+
+  if (usageRes.status !== 404) {
+    throw await parseErrorResponse(usageRes);
+  }
+
+  // Fallback when B2 does not yet expose GET /api/models/:id/usage:
+  // derive linked sources and products from existing live endpoints.
+  const versionMap = new Map<string, number>();
+  for (const v of options?.versions ?? []) {
+    if (v.id) versionMap.set(v.id, v.version);
+    if (v.snapshot?.id && v.snapshot.id !== modelId) {
+      versionMap.set(v.snapshot.id, v.version);
+    }
+  }
+
+  const [allSources, productsRes] = await Promise.all([
+    listIngestionSources({ signal: options?.signal }),
+    fetchWithTimeout(`${API_BASE_URL}/products?limit=100`, {
+      method: 'GET',
+      headers: buildSourceHeaders(false),
+      signal: options?.signal,
+    }),
+  ]);
+
+  const linkedSources: ModelUsageSource[] = allSources
+    .filter((src) => src.default_model_id === modelId)
+    .map((src) => ({
+      id: src.id,
+      name: src.name,
+      protocol: src.protocol,
+      status: src.status,
+      model_version: null,
+    }));
+
+  let linkedProducts: ModelUsageProduct[] = [];
+  if (productsRes.ok) {
+    const prodData = await productsRes.json();
+    const rows: RawProductSummary[] = Array.isArray(prodData?.data)
+      ? prodData.data
+      : Array.isArray(prodData)
+        ? prodData
+        : [];
+    linkedProducts = rows
+      .filter(
+        (p) =>
+          p.model_id === modelId ||
+          (p.model_version_id ? versionMap.has(p.model_version_id) : false)
+      )
+      .map((p) => ({
+        id: p.id,
+        name: p.name ?? null,
+        supplier_sku: p.supplier_sku ?? null,
+        state: p.state ?? null,
+        model_version_id: p.model_version_id ?? null,
+        model_version:
+          p.model_version ??
+          (p.model_version_id ? versionMap.get(p.model_version_id) ?? null : null),
+      }));
+  }
+
+  return {
+    sources: linkedSources,
+    products: linkedProducts,
+    sourceCount: linkedSources.length,
+    productCount: linkedProducts.length,
+  };
 }
 
 export async function createProductModel(
