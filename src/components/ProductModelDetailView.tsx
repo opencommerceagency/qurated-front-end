@@ -851,6 +851,9 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                   }}
                   onBlur={() => setDescriptionError(validateModelDescription(description))}
                   aria-invalid={Boolean(descriptionError)}
+                  aria-describedby={
+                    descriptionError ? 'edit-model-description-error' : undefined
+                  }
                   className={`w-full px-3 py-2 text-xs rounded-lg border bg-card text-ink-900 focus:outline-none ${
                     descriptionError
                       ? 'border-danger-200 focus:border-danger-700'
@@ -858,8 +861,11 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                   }`}
                 />
                 {descriptionError && (
-                  <p className="mt-1 text-[11px] text-danger-700 flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
+                  <p
+                    id="edit-model-description-error"
+                    className="mt-1 text-[11px] text-danger-700 flex items-center gap-1"
+                  >
+                    <AlertCircle aria-hidden="true" className="w-3 h-3 shrink-0" />
                     <span>{descriptionError}</span>
                   </p>
                 )}
@@ -889,32 +895,44 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
       )}
 
       {/* Detail Tabs */}
-      <div className="flex items-center gap-2 mb-5">
+      <div
+        role="tablist"
+        aria-label="Model detail sections"
+        className="flex items-center gap-2 mb-5"
+      >
         <button
+          id="model-tab-schema"
           type="button"
+          role="tab"
+          aria-selected={detailTab === 'schema'}
+          aria-controls="model-tabpanel-schema"
           onClick={() => setDetailTab('schema')}
-          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-600 ${
             detailTab === 'schema'
               ? 'bg-card border-line text-ink-900 shadow-xs'
               : 'bg-transparent border-transparent text-ink-600 hover:text-ink-900 hover:bg-well'
           }`}
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <SlidersHorizontal aria-hidden="true" className="w-3.5 h-3.5" />
           Schema
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-well text-ink-600 font-mono">
             {displayedAttributes.length}
           </span>
         </button>
         <button
+          id="model-tab-usage"
           type="button"
+          role="tab"
+          aria-selected={detailTab === 'usage'}
+          aria-controls="model-tabpanel-usage"
           onClick={() => setDetailTab('usage')}
-          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-600 ${
             detailTab === 'usage'
               ? 'bg-card border-line text-ink-900 shadow-xs'
               : 'bg-transparent border-transparent text-ink-600 hover:text-ink-900 hover:bg-well'
           }`}
         >
-          <Link2 className="w-3.5 h-3.5" />
+          <Link2 aria-hidden="true" className="w-3.5 h-3.5" />
           Usage
           {usage && (
             <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-well text-ink-600 font-mono">
@@ -926,6 +944,11 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
 
       {/* Attribute Schema Section */}
       {detailTab === 'schema' && (
+      <div
+        id="model-tabpanel-schema"
+        role="tabpanel"
+        aria-labelledby="model-tab-schema"
+      >
       <Card className="overflow-hidden">
         <div className="px-6 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1272,28 +1295,31 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
                           {isRemoved ? (
                             <button
                               type="button"
+                              aria-label={`Restore ${attr.name}`}
                               onClick={() => handleRestoreRemovedAttribute(attr.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-600"
                             >
-                              <RotateCcw className="w-3 h-3" />
+                              <RotateCcw aria-hidden="true" className="w-3 h-3" />
                               Restore
                             </button>
                           ) : (
                             <div className="inline-flex items-center gap-2">
                               <button
                                 type="button"
+                                aria-label={`Edit ${attr.name}`}
                                 onClick={() => handleOpenEditAttribute(attr)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-line bg-card hover:bg-well text-xs font-medium text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-600"
                               >
-                                <Pencil className="w-3 h-3" />
+                                <Pencil aria-hidden="true" className="w-3 h-3" />
                                 Edit
                               </button>
                               <button
                                 type="button"
+                                aria-label={`Remove ${attr.name}`}
                                 onClick={() => setRemovingAttribute(attr)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-danger-200 bg-danger-50 hover:bg-danger-100 text-xs font-medium text-danger-700"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-danger-200 bg-danger-50 hover:bg-danger-100 text-xs font-medium text-danger-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger-700"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 aria-hidden="true" className="w-3 h-3" />
                                 Remove
                               </button>
                             </div>
@@ -1308,10 +1334,16 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
           </div>
         ) : null}
       </Card>
+      </div>
       )}
 
       {/* Usage Panel */}
       {detailTab === 'usage' && (
+        <div
+          id="model-tabpanel-usage"
+          role="tabpanel"
+          aria-labelledby="model-tab-usage"
+        >
         <Card className="overflow-hidden">
           <div className="px-6 py-4 border-b border-line flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1553,6 +1585,7 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
             </div>
           ) : null}
         </Card>
+        </div>
       )}
 
       <AttributeEditorDrawer
