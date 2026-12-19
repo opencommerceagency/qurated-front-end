@@ -156,3 +156,32 @@ export function validateNumberRules(
 
   return errors;
 }
+
+export function isDuplicateChoiceOption(
+  candidate: string,
+  options: string[],
+  excludeIndex?: number
+): boolean {
+  const normalized = candidate.trim().toLowerCase();
+  if (!normalized) return false;
+  return options.some((opt, idx) => {
+    if (excludeIndex !== undefined && idx === excludeIndex) return false;
+    return opt.trim().toLowerCase() === normalized;
+  });
+}
+
+export function validateChoiceOptions(options: string[]): string | undefined {
+  const nonEmpty = options.map((o) => o.trim()).filter(Boolean);
+  if (nonEmpty.length === 0) {
+    return 'At least one non-empty option is required for Choice attributes.';
+  }
+  const seen = new Set<string>();
+  for (const opt of nonEmpty) {
+    const key = opt.toLowerCase();
+    if (seen.has(key)) {
+      return `Duplicate option "${opt}" is not allowed.`;
+    }
+    seen.add(key);
+  }
+  return undefined;
+}

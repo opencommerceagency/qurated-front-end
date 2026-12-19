@@ -102,6 +102,9 @@ function formatValidationRulesSummary(attr: ProductModelAttribute): {
     const preview = choices.slice(0, 3).join(', ');
     const extra = choices.length > 3 ? ` (+${choices.length - 3} more)` : '';
     parts.push(`Options: ${preview}${extra}`);
+    if (attr.validation_rules?.allow_multiple) {
+      parts.push('Multi-select');
+    }
   }
 
   const rules = attr.validation_rules;
@@ -307,7 +310,8 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
         description: values.description,
         data_type: values.data_type,
         is_required: values.is_required,
-        allowed_values: [],
+        allowed_values: values.allowed_values,
+        list_of_values: values.allowed_values,
         validation_rules: values.validation_rules,
         draftStatus: 'added',
       };
@@ -325,6 +329,8 @@ export const ProductModelDetailView: React.FC<ProductModelDetailViewProps> = ({
             description: values.description,
             data_type: values.data_type,
             is_required: values.is_required,
+            allowed_values: values.allowed_values,
+            list_of_values: values.allowed_values,
             validation_rules: values.validation_rules,
           };
           if (item.draftStatus === 'added') {
