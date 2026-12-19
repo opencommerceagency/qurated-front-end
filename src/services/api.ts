@@ -796,7 +796,28 @@ export async function getProductModel(
     throw await parseErrorResponse(res);
   }
 
-  return (await res.json()) as ProductModel;
+  const data = await res.json();
+  return (data?.model ?? data) as ProductModel;
+}
+
+export async function listModelAttributes(
+  modelId: string,
+  options?: { signal?: AbortSignal }
+): Promise<ProductModelAttribute[]> {
+  const res = await fetchWithTimeout(`${API_BASE_URL}/models/${modelId}/attributes`, {
+    method: 'GET',
+    headers: buildSourceHeaders(false),
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const data = await res.json();
+  if (Array.isArray(data)) return data as ProductModelAttribute[];
+  if (Array.isArray(data?.attributes)) return data.attributes as ProductModelAttribute[];
+  return [];
 }
 
 export async function createProductModel(
